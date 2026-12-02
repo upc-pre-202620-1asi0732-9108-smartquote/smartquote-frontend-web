@@ -8,36 +8,45 @@ permissions:
   contents: read
 
 concurrency:
-  group: frontend-staging
-  cancel-in-progress: false
+  group: smartquote-web-staging
+  cancel-in-progress: true
 
 jobs:
   validate:
-    name: Validate frontend
     uses: ./.github/workflows/ci.yml
     with:
-      api_base_url: ${{ vars.STAGING_API_BASE_URL || 'https://smartquote-api-h8czffe5b4dtg6d7.chilecentral-01.azurewebsites.net' }}
+      api_base_url: ${{ vars.STAGING_API_BASE_URL || 'http://localhost:8080' }}
 
-  deploy:
-    name: Deploy validated build to staging
+  publish:
     needs: validate
     runs-on: ubuntu-latest
     environment: staging
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/upc-pre-202620-1asi0732-9108-smartquote/smartquote-frontend-web
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: frontend-dist
           path: dist
-      - name: Publish staging environment
-        # Official revision declaring the named-environment inputs missing from the v1 tag.
-        uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_AGREEABLE_BUSH_0F1889D10 }}
-          action: upload
-          app_location: dist
-          api_location: ''
-          output_location: ''
-          skip_app_build: true
-          skip_api_build: true
-          production_branch: main
-          deployment_environment: staging
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish validated image to GHCR
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.frontend
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.IMAGE_NAME }}:staging
+          labels: org.opencontainers.image.source=https://github.com/upc-pre-202620-1asi0732-9108-smartquote/smartquote-frontend-web
