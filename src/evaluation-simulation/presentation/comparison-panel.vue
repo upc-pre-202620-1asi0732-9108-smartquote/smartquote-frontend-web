@@ -8,6 +8,7 @@ import Select from "primevue/select";
 import Field from "../../shared/presentation/components/form-field.vue";
 import { useWorkspace } from "../../shared/presentation/use-workspace.js";
 import { useFormat } from "../../shared/presentation/format.js";
+import { downloadFile } from "../../shared/presentation/download-file.js";
 import { defaultCriteria } from "../domain/evaluation-scenario.entity.js";
 import DistributionResult from "./distribution-result.vue";
 import SensitivityPanel from "./sensitivity-panel.vue";
@@ -125,6 +126,12 @@ async function previewDistributed() {
       pinnedItemId.value,
       pinnedQuotationId.value,
     );
+  });
+}
+// US-TB08
+async function exportComparison() {
+  await props.execute(async () => {
+    downloadFile(await services.value.evaluations.exportComparison(props.simulation.simulationRunId));
   });
 }
 function friendlyExplanation(raw) {
@@ -267,7 +274,14 @@ function friendlyExplanation(raw) {
       <span class="muted"
         >{{ format.date(simulation.executedAt, true) }} · {{ t("version") }}
         {{ simulation.criteriaVersion }}</span
-      >
+      ><Button
+        :label="t('exportComparison')"
+        icon="pi pi-file-excel"
+        text
+        size="small"
+        :disabled="busy"
+        @click="exportComparison"
+      />
     </div>
     <Message v-if="!simulation.isCurrent" severity="warn">{{
       t("staleComparison")

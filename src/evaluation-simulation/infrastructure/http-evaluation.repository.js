@@ -86,6 +86,10 @@ export class HttpEvaluationRepository extends EvaluationRepository {
       ),
     );
   }
+  // US-TB08
+  exportComparison(runId) {
+    return this.http.requestFile(`/simulations/${encodeURIComponent(runId)}/comparative-export`);
+  }
   // US-TB04
   async previewDistributed(scenarioId, requestedItemId, quotationId) {
     return new DistributedPreview(

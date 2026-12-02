@@ -32,6 +32,11 @@ export class EvaluationService {
     requireCondition(Boolean(baseRunId) && Boolean(targetRunId), "comparisonTargetRequired");
     return this.repository.compare(baseRunId, targetRunId);
   }
+  // US-TB08
+  exportComparison(runId) {
+    requireCondition(Boolean(runId), "comparisonTargetRequired");
+    return this.repository.exportComparison(runId);
+  }
   // US-TB04
   previewDistributed(scenarioId, requestedItemId, quotationId) {
     requireCondition(

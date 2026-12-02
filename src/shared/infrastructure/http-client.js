@@ -11,10 +11,10 @@ export class HttpClient {
   constructor(session) {
     this.session = session;
   }
-  async request(path, init = {}) {
+  async fetch(path, init = {}) {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${this.session.token}`);
-    headers.set("Accept", "application/json");
+    if (!init.blob) headers.set("Accept", "application/json");
     if (init.body && !(init.body instanceof FormData))
       headers.set("Content-Type", "application/json");
     let response;
@@ -44,7 +44,19 @@ export class HttpClient {
         "";
       throw new ApiError(response.status, code, detail);
     }
+    return response;
+  }
+  async request(path, init = {}) {
+    const response = await this.fetch(path, init);
     return response.status === 204 ? undefined : response.json();
+  }
+  // US-TB08: downloads a server-generated file (e.g. the simulation's Excel export).
+  async requestFile(path, init = {}) {
+    const response = await this.fetch(path, { ...init, blob: true });
+    const filename = /filename="?([^";]+)"?/.exec(
+      response.headers.get("Content-Disposition") || "",
+    )?.[1] ?? "download";
+    return { blob: await response.blob(), filename };
   }
 }
 export async function optional(promise) {
