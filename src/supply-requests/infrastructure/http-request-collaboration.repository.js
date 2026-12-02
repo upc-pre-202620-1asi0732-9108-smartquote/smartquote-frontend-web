@@ -16,11 +16,11 @@ export class HttpRequestCollaborationRepository {
       { signal },
     );
   }
-  async assign(request, analystId, reason) {
+  async assign(request, analystId, reason, nextStep, contextNote) {
     return toPurchaseRequest(
       await this.http.request(`/purchase-requests/${request.requestId}/assignment`, {
         method: "PUT",
-        body: JSON.stringify({ analystId, reason, expectedVersion: request.version }),
+        body: JSON.stringify({ analystId, reason, expectedVersion: request.version, nextStep, contextNote }),
       }),
     );
   }
