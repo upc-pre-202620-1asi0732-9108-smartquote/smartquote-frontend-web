@@ -50,3 +50,23 @@ test("US-TB02 E2 — submitting an occurrence's draft is a separate, fully-valid
   assert.equal(http.calls[0].path, `/purchase-requests/${REQUEST}/submit`);
   assert.deepEqual(http.calls[0].body, { expectedVersion: 2 });
 });
+
+// US-TB02 E1: reabrir la ocurrencia debe recuperar el último avance guardado, no la plantilla original.
+test("US-TB02 E1 — reopening an occurrence reads back its last saved progress", async () => {
+  const http = recorder({ draftId: "d1", requestId: REQUEST, status: "Draft", version: 3,
+    content: { requiredDate: "2026-12-07", priority: "Normal", items: [{ description: "Maiz", quantity: 350, unitOfMeasure: "kg", requirements: [] }] } });
+  const service = new PurchaseRequestService(new HttpPurchaseRequestRepository(http));
+  const progress = await service.draftProgress(draft());
+  assert.equal(http.calls[0].path, `/purchase-requests/${REQUEST}/draft`);
+  assert.equal(progress.content.items[0].quantity, 350);
+});
+
+test("US-TB02 — reading an occurrence's progress is restricted to a request currently in Draft status", async () => {
+  const http = recorder({});
+  const service = new PurchaseRequestService(new HttpPurchaseRequestRepository(http));
+  await assert.rejects(
+    async () => service.draftProgress(draft({ status: "Submitted" })),
+    { code: "draftOnly" },
+  );
+  assert.equal(http.calls.length, 0);
+});

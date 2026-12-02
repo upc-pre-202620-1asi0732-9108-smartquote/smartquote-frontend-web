@@ -60,6 +60,10 @@ export class HttpPurchaseRequestRepository extends PurchaseRequestRepository {
       }),
     );
   }
+  // US-TB02: the occurrence's last saved progress, so reopening it resumes where it was left.
+  getDraftProgress(request) {
+    return this.http.request(`/purchase-requests/${request.requestId}/draft`);
+  }
   history(id, signal) {
     return this.http.request(`/purchase-requests/${id}/history`, { signal });
   }

@@ -38,10 +38,17 @@ onMounted(() => {
     execute(async () => {
       const current = await services.value.requests.get(draftId);
       draft.value = current;
+      // US-TB02: resume the last saved progress for this occurrence, not its
+      // original schedule template.
+      const progress = current.isDraft
+        ? await services.value.requests.draftProgress(current)
+        : null;
       form.value = {
-        requiredDate: current.requiredDate,
-        priority: current.priority,
-        items: toEditableItems(current.items),
+        requiredDate: progress?.content.requiredDate ?? current.requiredDate,
+        priority: progress?.content.priority ?? current.priority,
+        items: progress?.content.items?.length
+          ? progress.content.items
+          : toEditableItems(current.items),
       };
     });
 });
@@ -56,7 +63,7 @@ async function saveProgress() {
     () => services.value.requests.saveDraftProgress(draft.value, form.value),
     t("draftSaved"),
   );
-  if (result) draft.value = { ...draft.value, version: result.version };
+  if (result) draft.value.version = result.version;
 }
 async function submitDraft() {
   const result = await execute(() => services.value.requests.submitDraft(draft.value));
