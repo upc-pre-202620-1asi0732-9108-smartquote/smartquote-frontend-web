@@ -40,6 +40,8 @@ const uploadVisible = ref(false),
   newSpecification = ref({ name: "", value: "", unitOfMeasure: "", sourcePageNumber: 1, sourceTextReference: "", reason: "" }),
   value = ref(""),
   reason = ref(""),
+  evidencePage = ref(null),
+  evidenceFragment = ref(""),
   reviewed = ref(false),
   showAllFields = ref(false),
   mappings = ref({});
@@ -152,16 +154,35 @@ async function process(quote) {
 }
 async function correct() {
   await props.execute(async () => {
+    const evidence = evidenceFragment.value.trim() && evidencePage.value
+      ? {
+          documentSha256: evidencePage.value.documentSha256,
+          pageNumber: evidencePage.value.pageNumber,
+          fragment: evidenceFragment.value.trim(),
+        }
+      : null;
     await services.value.quotations.correct(
       selected.value,
       editField.value.fieldId,
       value.value,
       reason.value,
+      evidence,
     );
     editField.value = null;
+    evidencePage.value = null;
+    evidenceFragment.value = "";
     reviewed.value = false;
     await props.refresh();
   }, t("saved"));
+}
+// US-TB07
+async function loadEvidencePage(pageNumber) {
+  await props.execute(async () => {
+    evidencePage.value = await services.value.quotations.documentPage(
+      selected.value.quotationId,
+      pageNumber,
+    );
+  });
 }
 async function resolveConflict() {
   await props.execute(async () => {
@@ -358,6 +379,8 @@ async function confirm() {
             editField = field;
             value = field.currentValue || '';
             reason = '';
+            evidencePage = null;
+            evidenceFragment = '';
           "
         /><small
           v-else-if="!Quotation.editable(field.fieldPath)"
@@ -478,7 +501,11 @@ async function confirm() {
     :style="{ width: '32rem' }"
     @update:visible="
       (visible) => {
-        if (!visible) editField = null;
+        if (!visible) {
+          editField = null;
+          evidencePage = null;
+          evidenceFragment = '';
+        }
       }
     "
     ><form class="stack" @submit.prevent="correct">
@@ -492,7 +519,26 @@ async function confirm() {
           rows="3"
           required
           :disabled="busy" /></Field
-      ><Button type="submit" :label="t('save')" :loading="busy" /></form
+      ><details>
+        <summary>{{ t('linkEvidence') }}</summary>
+        <p class="help-text">{{ t('linkEvidenceHelp') }}</p>
+        <Button
+          type="button"
+          :label="t('viewPage') + ' ' + editField?.sourcePageNumber"
+          text
+          size="small"
+          :disabled="busy"
+          @click="loadEvidencePage(editField.sourcePageNumber)"
+        />
+        <blockquote v-if="evidencePage">{{ evidencePage.text }}</blockquote>
+        <Field :label="t('exactFragment')" v-slot="{ id }"
+          ><InputText
+            :id="id"
+            v-model="evidenceFragment"
+            :disabled="busy || !evidencePage" /></Field
+        >
+      </details>
+      <Button type="submit" :label="t('save')" :loading="busy" /></form
   ></Dialog>
   <Dialog
     :visible="!!resolvingField"

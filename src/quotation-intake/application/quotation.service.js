@@ -17,7 +17,7 @@ export class QuotationService {
   process(id) {
     return this.repository.process(id);
   }
-  correct(quote, fieldId, value, reason) {
+  correct(quote, fieldId, value, reason, evidence = null) {
     const field = quote.fields.find((f) => f.fieldId === fieldId);
     requireCondition(
       field && Quotation.editable(field.fieldPath),
@@ -25,7 +25,12 @@ export class QuotationService {
     );
     requireCondition(String(value).trim(), "valueRequired");
     requireCondition(reason.trim(), "reasonRequired");
-    return this.repository.correct(quote, fieldId, String(value), reason);
+    if (evidence) requireCondition(String(evidence.fragment ?? "").trim(), "evidenceRequired");
+    return this.repository.correct(quote, fieldId, String(value), reason, evidence);
+  }
+  // US-TB07
+  documentPage(quotationId, pageNumber) {
+    return this.repository.documentPage(quotationId, pageNumber);
   }
   addSpecification(quote, lineId, data) {
     requireCondition(quote.lines.some((line) => line.lineId === lineId), "mappingRequired");

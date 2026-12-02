@@ -30,14 +30,18 @@ export class HttpQuotationRepository extends QuotationRepository {
       await this.http.request(`/quotations/${id}/process`, { method: "POST" }),
     );
   }
-  correct(quote, fieldId, value, reason) {
+  correct(quote, fieldId, value, reason, evidence = null) {
     return this.http.request(
       `/quotations/${quote.quotationId}/fields/${fieldId}`,
       {
         method: "PUT",
-        body: JSON.stringify({ value, reason, expectedVersion: quote.version }),
+        body: JSON.stringify({ value, reason, expectedVersion: quote.version, evidence }),
       },
     );
+  }
+  // US-TB07
+  documentPage(quotationId, pageNumber) {
+    return this.http.request(`/quotations/${quotationId}/document/pages/${pageNumber}`);
   }
   addSpecification(quote, lineId, data) {
     return this.http.request(
