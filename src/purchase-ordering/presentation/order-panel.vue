@@ -147,6 +147,16 @@ onMounted(async () => {
   await loadBudget();
   await loadCheck();
 });
+// US-TB10: recover an interrupted approval's result before retrying it.
+const outcome = ref(null);
+watch(() => props.simulation?.simulationRunId, () => {
+  outcome.value = null;
+});
+async function checkOutcome() {
+  await props.execute(async () => {
+    outcome.value = await services.value.awards.approvalOutcome(props.simulation.simulationRunId);
+  });
+}
 async function approve() {
   await props.execute(async () => {
     const order = await services.value.orders.approve(
@@ -202,6 +212,31 @@ function print() {
         @budget="(value) => (budget = value)"
       />
     </div>
+    <section v-if="session.manager && simulation && !current" class="panel stack no-print">
+      <h3>{{ t("recoverOutcome") }}</h3>
+      <p class="help-text">{{ t("recoverOutcomeHelp") }}</p>
+      <div>
+        <Button
+          :label="t('checkOutcome')"
+          icon="pi pi-search"
+          outlined
+          :disabled="busy"
+          @click="checkOutcome"
+        />
+      </div>
+      <Message v-if="outcome?.issued" severity="success">
+        {{ t("outcomeIssued") }}
+        <ul>
+          <li v-for="entry in outcome.orders" :key="entry.purchaseOrderId">
+            {{ entry.orderNumber }} · {{ entry.supplierBusinessName }} ·
+            {{ format.money(entry.total, entry.currency) }}
+          </li>
+        </ul>
+      </Message>
+      <Message v-else-if="outcome && !outcome.issued" severity="info">{{
+        t("outcomeNotConfirmed")
+      }}</Message>
+    </section>
     <template v-if="current"
       ><div class="section-heading no-print">
         <h2>{{ t("purchaseOrder") }}</h2>
