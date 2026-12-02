@@ -9,6 +9,10 @@ export class PurchaseAwardService {
   findByRequest(requestId, signal) {
     return this.repository.findByRequest(requestId, signal);
   }
+  // US-TB10
+  approvalOutcome(runId, signal) {
+    return this.repository.approvalOutcome(runId, signal);
+  }
   async approve(requestId, runId, check, conditions, destination, idempotencyKey) {
     requireCondition(
       typeof idempotencyKey === "string" &&

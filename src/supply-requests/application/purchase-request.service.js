@@ -28,6 +28,12 @@ export class PurchaseRequestService {
     requireCondition(request.status === "Draft", "draftOnly");
     return this.repository.submitDraft(request);
   }
+  // US-TB02: adjusting an occurrence's draft never touches the schedule, and the
+  // content is intentionally unvalidated here — the server re-validates at submission.
+  saveDraftProgress(request, data) {
+    requireCondition(request.status === "Draft", "draftOnly");
+    return this.repository.captureDraft(request, data);
+  }
   changeStatus(request, status, reason) {
     new PurchaseRequest(request).assertTransition(status, reason);
     return this.repository.changeStatus(request, status, reason);

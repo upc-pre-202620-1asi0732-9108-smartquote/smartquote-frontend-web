@@ -27,6 +27,24 @@ export class EvaluationService {
   listForRequest(id, signal) {
     return this.repository.listForRequest(id, signal);
   }
+  // US-TB03
+  compare(baseRunId, targetRunId) {
+    requireCondition(Boolean(baseRunId) && Boolean(targetRunId), "comparisonTargetRequired");
+    return this.repository.compare(baseRunId, targetRunId);
+  }
+  // US-TB08
+  exportComparison(runId) {
+    requireCondition(Boolean(runId), "comparisonTargetRequired");
+    return this.repository.exportComparison(runId);
+  }
+  // US-TB04
+  previewDistributed(scenarioId, requestedItemId, quotationId) {
+    requireCondition(
+      Boolean(scenarioId) && Boolean(requestedItemId) && Boolean(quotationId),
+      "distributedPinRequired",
+    );
+    return this.repository.previewDistributed(scenarioId, requestedItemId, quotationId);
+  }
   // US21: needs saved criteria and more than one item to distribute.
   simulateDistributed(scenario, request) {
     requireCondition(Boolean(scenario?.scenarioId), "scenarioRequired");

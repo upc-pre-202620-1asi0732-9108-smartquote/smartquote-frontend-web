@@ -51,5 +51,5 @@ test("US05 E2 — correction requires a supported existing field, value and reas
   await service.correct(quote, "price", "4.5", "Document evidence");
   assert.equal(calls[0][0].version, 3);
   assert.equal(calls[0][0].fields[0].originalValue, "4");
-  assert.deepEqual(calls[0].slice(1), ["price", "4.5", "Document evidence"]);
+  assert.deepEqual(calls[0].slice(1), ["price", "4.5", "Document evidence", null]);
 });

@@ -1,5 +1,6 @@
 import { PurchaseRequestRepository } from "../domain/purchase-request.repository.js";
 import { toPurchaseRequest, toRequestPage } from "./purchase-request.mapper.js";
+import { PurchaseRequestDraft } from "../domain/purchase-request-draft.entity.js";
 export class HttpPurchaseRequestRepository extends PurchaseRequestRepository {
   constructor(http) {
     super();
@@ -47,6 +48,15 @@ export class HttpPurchaseRequestRepository extends PurchaseRequestRepository {
       await this.http.request(`/purchase-requests/${request.requestId}/submit`, {
         method: "POST",
         body: JSON.stringify({ expectedVersion: request.version }),
+      }),
+    );
+  }
+  // US-TB02: a partial adjustment to a schedule-generated draft, kept out of the full validation.
+  async captureDraft(request, content) {
+    return new PurchaseRequestDraft(
+      await this.http.request(`/purchase-requests/${request.requestId}/draft/capture`, {
+        method: "PUT",
+        body: JSON.stringify({ content, expectedVersion: request.version }),
       }),
     );
   }

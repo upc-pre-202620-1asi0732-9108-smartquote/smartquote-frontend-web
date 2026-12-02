@@ -4,8 +4,11 @@ import { useI18n } from "vue-i18n";
 import Button from "primevue/button";
 import Slider from "primevue/slider";
 import Message from "primevue/message";
+import Select from "primevue/select";
+import Field from "../../shared/presentation/components/form-field.vue";
 import { useWorkspace } from "../../shared/presentation/use-workspace.js";
 import { useFormat } from "../../shared/presentation/format.js";
+import { downloadFile } from "../../shared/presentation/download-file.js";
 import { defaultCriteria } from "../domain/evaluation-scenario.entity.js";
 import DistributionResult from "./distribution-result.vue";
 import SensitivityPanel from "./sensitivity-panel.vue";
@@ -93,6 +96,44 @@ async function runDistributed() {
 }
 const name = (id) =>
   props.quotes.find((q) => q.quotationId === id)?.supplierBusinessName || id;
+// US-TB03: let the purchase manager explain what changed between two saved simulations.
+const historyRuns = ref([]),
+  targetRunId = ref(null),
+  comparison = ref(null);
+async function loadHistory() {
+  historyRuns.value = await services.value.evaluations.listForRequest(props.request.requestId);
+}
+async function compareRuns() {
+  await props.execute(async () => {
+    comparison.value = await services.value.evaluations.compare(
+      props.simulation.simulationRunId,
+      targetRunId.value,
+    );
+  });
+}
+const otherRuns = computed(() =>
+  historyRuns.value.filter((run) => run.simulationRunId !== props.simulation?.simulationRunId),
+);
+// US-TB04: compare a variant that fixes one eligible supplier for a given item against the baseline.
+const pinnedItemId = ref(null),
+  pinnedQuotationId = ref(null),
+  distributedPreview = ref(null);
+async function previewDistributed() {
+  await props.execute(async () => {
+    const current = await savedScenario();
+    distributedPreview.value = await services.value.evaluations.previewDistributed(
+      current.scenarioId,
+      pinnedItemId.value,
+      pinnedQuotationId.value,
+    );
+  });
+}
+// US-TB08
+async function exportComparison() {
+  await props.execute(async () => {
+    downloadFile(await services.value.evaluations.exportComparison(props.simulation.simulationRunId));
+  });
+}
 function friendlyExplanation(raw) {
   if (!raw) return t("criterionNoEvidence");
   const legacy = /^(.*?): '([^']*)' (satisfies|does not satisfy) (Equals|Contains|GreaterThanOrEqual|LessThanOrEqual) '([^']*)'\.$/.exec(raw);
@@ -171,17 +212,148 @@ function friendlyExplanation(raw) {
       />
     </div>
     <p class="help-text">{{ t("comparisonHelp") }}</p>
+    <details v-if="request.items.length > 1" class="technical-criteria">
+      <summary>{{ t("previewFixedSupplier") }}</summary>
+      <p class="help-text">{{ t("previewFixedSupplierHelp") }}</p>
+      <div class="form-grid">
+        <Field :label="t('fixItem')" v-slot="{ id }"
+          ><Select
+            :input-id="id"
+            v-model="pinnedItemId"
+            :options="request.items.map((item) => ({ value: item.itemId, label: item.description }))"
+            option-label="label"
+            option-value="value"
+            :placeholder="t('selectItem')" /></Field
+        ><Field :label="t('fixSupplier')" v-slot="{ id }"
+          ><Select
+            :input-id="id"
+            v-model="pinnedQuotationId"
+            :options="
+              verified.map((q) => ({ value: q.quotationId, label: q.supplierBusinessName }))
+            "
+            option-label="label"
+            option-value="value"
+            :placeholder="t('chooseSupplier')" /></Field
+        >
+      </div>
+      <Button
+        :label="t('previewVariant')"
+        icon="pi pi-filter"
+        outlined
+        :disabled="busy || !pinnedItemId || !pinnedQuotationId"
+        @click="previewDistributed"
+      />
+      <template v-if="distributedPreview">
+        <Message v-if="!distributedPreview.canUseVariant" severity="warn">
+          {{ t("fixedSupplierNotViable") }}
+          <ul>
+            <li v-for="(issue, index) in distributedPreview.issues" :key="index">
+              {{ issue.message }}
+            </li>
+          </ul>
+        </Message>
+        <template v-else>
+          <p>
+            {{ t("baselineTotal") }}: {{ format.money(distributedPreview.baseline.totalPen, "PEN") }}
+            · {{ t("variantTotal") }}: {{ format.money(distributedPreview.variant.totalPen, "PEN") }}
+            · {{ t("difference") }}:
+            <strong>{{ format.money(distributedPreview.differencePen, "PEN") }}</strong>
+          </p>
+          <ul class="requirements">
+            <li v-for="allocation in distributedPreview.variant.allocations" :key="allocation.requestedItemId">
+              {{ allocation.description }} → <strong>{{ allocation.supplierBusinessName }}</strong>
+              · {{ format.money(allocation.amountPen, "PEN") }}
+            </li>
+          </ul>
+        </template>
+      </template>
+    </details>
   </section>
   <template v-if="simulation"
     ><div class="comparison-toolbar">
       <span class="muted"
         >{{ format.date(simulation.executedAt, true) }} · {{ t("version") }}
         {{ simulation.criteriaVersion }}</span
-      >
+      ><Button
+        :label="t('exportComparison')"
+        icon="pi pi-file-excel"
+        text
+        size="small"
+        :disabled="busy"
+        @click="exportComparison"
+      />
     </div>
     <Message v-if="!simulation.isCurrent" severity="warn">{{
       t("staleComparison")
     }}</Message>
+    <section v-if="session.manager" class="panel">
+      <details @toggle="loadHistory">
+        <summary>{{ t("compareSimulations") }}</summary>
+        <p class="help-text">{{ t("compareSimulationsHelp") }}</p>
+        <div class="inline-row">
+          <Select
+            v-model="targetRunId"
+            :options="
+              otherRuns.map((run) => ({
+                value: run.simulationRunId,
+                label: format.date(run.executedAt, true) + ' · ' + t('version') + ' ' + run.criteriaVersion,
+              }))
+            "
+            option-label="label"
+            option-value="value"
+            :placeholder="t('selectSimulation')"
+            :aria-label="t('selectSimulation')"
+          /><Button
+            :label="t('compare')"
+            :disabled="busy || !targetRunId"
+            @click="compareRuns"
+          />
+        </div>
+        <template v-if="comparison">
+          <Message v-if="comparison.warning" severity="warn">{{ comparison.warning }}</Message>
+          <p>
+            {{ t("leaderChanged") }}:
+            <strong>{{ comparison.leaderChanged ? t("yes") : t("no") }}</strong>
+            · {{ t("weightsChanged") }}:
+            <strong>{{ comparison.weightsChanged ? t("yes") : t("no") }}</strong>
+            · {{ t("explainedByWeights") }}:
+            <strong>{{ comparison.canAttributeChangesToWeights ? t("yes") : t("no") }}</strong>
+          </p>
+          <ul v-if="comparison.inputDifferences.length" class="requirements">
+            <li v-for="(difference, index) in comparison.inputDifferences" :key="index">
+              {{ difference.explanation }}
+              <small v-if="difference.baseValue || difference.targetValue" class="muted block"
+                >{{ difference.baseValue ?? "—" }} → {{ difference.targetValue ?? "—" }}</small
+              >
+            </li>
+          </ul>
+          <div class="table-scroll">
+            <table class="comparison-table">
+              <thead>
+                <tr>
+                  <th>{{ t("supplier") }}</th>
+                  <th>{{ t("rank") }} ({{ t("version") }} {{ comparison.baseCriteriaVersion }})</th>
+                  <th>{{ t("rank") }} ({{ t("version") }} {{ comparison.targetCriteriaVersion }})</th>
+                  <th>{{ t("score") }} ({{ t("version") }} {{ comparison.baseCriteriaVersion }})</th>
+                  <th>{{ t("score") }} ({{ t("version") }} {{ comparison.targetCriteriaVersion }})</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="supplier in comparison.suppliers" :key="supplier.supplierKey">
+                  <tr v-for="quotation in supplier.quotations" :key="quotation.quotationId">
+                    <td>{{ supplier.supplierName }}</td>
+                    <td>{{ quotation.baseRank ?? "—" }}</td>
+                    <td>{{ quotation.targetRank ?? "—" }}</td>
+                    <td>{{ quotation.baseScore !== null ? format.score(quotation.baseScore) : "—" }}</td>
+                    <td>{{ quotation.targetScore !== null ? format.score(quotation.targetScore) : "—" }}</td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </template>
+      </details>
+    </section>
     <section v-if="simulation.exchangeRate" class="exchange-rate-card" aria-live="polite">
       <i class="pi pi-arrow-right-arrow-left" />
       <div>

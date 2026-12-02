@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import Button from "primevue/button";
 import Select from "primevue/select";
 import Textarea from "primevue/textarea";
+import Message from "primevue/message";
 import Field from "../../../shared/presentation/components/form-field.vue";
 import Feedback from "../../../shared/presentation/components/feedback-notice.vue";
 import {
@@ -26,8 +27,12 @@ const { t } = useI18n(),
 const analysts = ref([]),
   history = ref([]),
   analystId = ref(null),
-  reason = ref("");
+  reason = ref(""),
+  nextStep = ref(""),
+  contextNote = ref("");
 const reassigning = computed(() => Boolean(props.request.assignedAnalystId));
+// US-TB05: the latest handoff's continuation point, when this viewer is allowed to read it.
+const latestHandoff = computed(() => history.value.find((entry) => entry.nextStep));
 const options = computed(() =>
   analysts.value
     .filter((a) => a.userId !== props.request.assignedAnalystId)
@@ -52,9 +57,17 @@ async function load() {
 }
 async function assign() {
   await props.execute(async () => {
-    await services.value.collaboration.assign(props.request, analystId.value, reason.value);
+    await services.value.collaboration.assign(
+      props.request,
+      analystId.value,
+      reason.value,
+      nextStep.value,
+      contextNote.value,
+    );
     analystId.value = null;
     reason.value = "";
+    nextStep.value = "";
+    contextNote.value = "";
     await props.refresh();
   }, t("assignmentSaved"));
 }
@@ -72,6 +85,12 @@ watch(
       <dt>{{ t("responsibleAnalyst") }}</dt>
       <dd>{{ name(request.assignedAnalystId) }}</dd>
     </dl>
+    <Message v-if="latestHandoff" severity="info">
+      <strong>{{ t("nextStep") }}:</strong> {{ latestHandoff.nextStep }}
+      <template v-if="latestHandoff.contextNote">
+        <br /><strong>{{ t("contextNote") }}:</strong> {{ latestHandoff.contextNote }}
+      </template>
+    </Message>
     <p v-if="!request.isActive" class="help-text">{{ t("assignmentInactive") }}</p>
     <form
       v-else-if="session.manager"
@@ -99,6 +118,24 @@ watch(
           required
           :disabled="busy"
       /></Field>
+      <template v-if="reassigning">
+        <Field :label="t('nextStep')" v-slot="{ id }"
+          ><Textarea
+            :id="id"
+            v-model="nextStep"
+            rows="2"
+            maxlength="2000"
+            :disabled="busy"
+        /></Field>
+        <Field :label="t('contextNote')" v-slot="{ id }"
+          ><Textarea
+            :id="id"
+            v-model="contextNote"
+            rows="2"
+            maxlength="2000"
+            :disabled="busy"
+        /></Field>
+      </template>
       <div>
         <Button
           type="submit"
@@ -121,6 +158,8 @@ watch(
             <strong>{{ name(entry.analystId) }}</strong>
           </p>
           <p v-if="entry.reason">{{ entry.reason }}</p>
+          <p v-if="entry.nextStep">{{ t("nextStep") }}: {{ entry.nextStep }}</p>
+          <p v-if="entry.contextNote">{{ t("contextNote") }}: {{ entry.contextNote }}</p>
           <small class="muted"
             >{{ format.date(entry.assignedAt, true) }} ·
             {{ t("assignedBy") }}

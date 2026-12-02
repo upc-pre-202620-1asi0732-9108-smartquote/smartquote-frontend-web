@@ -17,7 +17,7 @@ export class QuotationService {
   process(id) {
     return this.repository.process(id);
   }
-  correct(quote, fieldId, value, reason) {
+  correct(quote, fieldId, value, reason, evidence = null) {
     const field = quote.fields.find((f) => f.fieldId === fieldId);
     requireCondition(
       field && Quotation.editable(field.fieldPath),
@@ -25,13 +25,29 @@ export class QuotationService {
     );
     requireCondition(String(value).trim(), "valueRequired");
     requireCondition(reason.trim(), "reasonRequired");
-    return this.repository.correct(quote, fieldId, String(value), reason);
+    if (evidence) requireCondition(String(evidence.fragment ?? "").trim(), "evidenceRequired");
+    return this.repository.correct(quote, fieldId, String(value), reason, evidence);
+  }
+  // US-TB07
+  documentPage(quotationId, pageNumber) {
+    return this.repository.documentPage(quotationId, pageNumber);
   }
   addSpecification(quote, lineId, data) {
     requireCondition(quote.lines.some((line) => line.lineId === lineId), "mappingRequired");
     requireCondition(data.name.trim() && data.value.trim() && data.sourceTextReference.trim() &&
       data.reason.trim() && Number(data.sourcePageNumber) > 0, "invalidRequirement");
     return this.repository.addSpecification(quote, lineId, data);
+  }
+  // US-TB06
+  resolveConflict(quote, fieldId, candidateId, reason) {
+    const field = quote.fields.find((f) => f.fieldId === fieldId);
+    requireCondition(field?.hasPendingConflict, "fieldReadOnly");
+    requireCondition(
+      field.candidates.some((c) => c.id === candidateId),
+      "invalidRequirement",
+    );
+    Quotation.validateConflictResolution(reason);
+    return this.repository.resolveConflict(quote, fieldId, candidateId, reason.trim());
   }
   // US17
   expiryAlerts(unreadOnly = false, signal) {

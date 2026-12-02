@@ -2,6 +2,8 @@ import { EvaluationRepository } from "../domain/evaluation.repository.js";
 import { EvaluationScenario } from "../domain/evaluation-scenario.entity.js";
 import { Simulation } from "../domain/simulation.entity.js";
 import { SensitivityAnalysis } from "../domain/sensitivity.entity.js";
+import { SimulationComparison } from "../domain/simulation-comparison.entity.js";
+import { DistributedPreview } from "../domain/distributed-preview.entity.js";
 export class HttpEvaluationRepository extends EvaluationRepository {
   constructor(http) {
     super();
@@ -74,5 +76,27 @@ export class HttpEvaluationRepository extends EvaluationRepository {
   async listForRequest(requestId, signal) {
     return (await this.http.request(`/purchase-requests/${requestId}/simulations`, { signal }))
       .map((dto) => new Simulation(dto));
+  }
+  // US-TB03
+  async compare(baseRunId, targetRunId) {
+    return new SimulationComparison(
+      await this.http.request(
+        `/simulations/${encodeURIComponent(baseRunId)}/comparison?` +
+          new URLSearchParams({ targetRunId }),
+      ),
+    );
+  }
+  // US-TB08
+  exportComparison(runId) {
+    return this.http.requestFile(`/simulations/${encodeURIComponent(runId)}/comparative-export`);
+  }
+  // US-TB04
+  async previewDistributed(scenarioId, requestedItemId, quotationId) {
+    return new DistributedPreview(
+      await this.http.request(`/evaluation-scenarios/${scenarioId}/distributed-simulations/preview`, {
+        method: "POST",
+        body: JSON.stringify({ requestedItemId, quotationId }),
+      }),
+    );
   }
 }

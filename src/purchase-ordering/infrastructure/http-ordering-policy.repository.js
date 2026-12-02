@@ -1,6 +1,7 @@
 import { SupplierAccount } from "../domain/supplier-account.entity.js";
 import { BudgetCheck, PurchaseBudget } from "../domain/purchase-budget.entity.js";
 import { PurchaseAward } from "../domain/purchase-award.entity.js";
+import { ApprovalOutcome } from "../domain/approval-outcome.entity.js";
 export class HttpSupplierEligibilityRepository {
   constructor(http) {
     this.http = http;
@@ -81,6 +82,12 @@ export class HttpPurchaseAwardRepository {
         headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify(body),
       }),
+    );
+  }
+  // US-TB10
+  async approvalOutcome(runId, signal) {
+    return new ApprovalOutcome(
+      await this.http.request(`/simulations/${runId}/approval-outcome`, { signal }),
     );
   }
 }
