@@ -56,12 +56,18 @@ onUnmounted(() => abort?.abort());
       <h1>{{ t("requests") }}</h1>
       <p class="muted">{{ t("requestSubtitle") }}</p>
     </div>
-    <Button
-      v-if="session.production"
-      :label="t('newRequest')"
-      icon="pi pi-plus"
-      @click="router.push('/requests/new')"
-    />
+    <div v-if="session.production" class="inline-row">
+      <Button
+        :label="t('myDrafts')"
+        icon="pi pi-file-edit"
+        outlined
+        @click="router.push('/requests/drafts')"
+      /><Button
+        :label="t('newRequest')"
+        icon="pi pi-plus"
+        @click="router.push('/requests/new')"
+      />
+    </div>
   </div>
   <Feedback :error="error" />
   <section class="panel">

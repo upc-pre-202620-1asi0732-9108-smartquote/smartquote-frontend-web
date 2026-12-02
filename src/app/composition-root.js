@@ -22,6 +22,8 @@ import { RequestCollaborationService } from "../supply-requests/application/requ
 import { HttpRequestCollaborationRepository } from "../supply-requests/infrastructure/http-request-collaboration.repository.js";
 import { RecurringScheduleService } from "../supply-requests/application/recurring-schedule.service.js";
 import { HttpRecurringScheduleRepository } from "../supply-requests/infrastructure/http-recurring-schedule.repository.js";
+import { PurchaseRequestDraftService } from "../supply-requests/application/purchase-request-draft.service.js";
+import { HttpPurchaseRequestDraftRepository } from "../supply-requests/infrastructure/http-purchase-request-draft.repository.js";
 import {
   PurchaseBudgetService,
   SupplierEligibilityService,
@@ -58,6 +60,7 @@ export function createServices(session) {
       new HttpRequestCollaborationRepository(http),
     ),
     schedules: new RecurringScheduleService(new HttpRecurringScheduleRepository(http)),
+    drafts: new PurchaseRequestDraftService(new HttpPurchaseRequestDraftRepository(http)),
     eligibility: new SupplierEligibilityService(
       new HttpSupplierEligibilityRepository(http),
     ),

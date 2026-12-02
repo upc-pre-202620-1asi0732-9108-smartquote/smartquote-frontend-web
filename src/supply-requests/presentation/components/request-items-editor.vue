@@ -10,6 +10,9 @@ import Field from "../../../shared/presentation/components/form-field.vue";
 import { newItem, newRequirement } from "./request-item-defaults.js";
 // Shared by regular requests, generated drafts (US16) and recurring schedules (US16).
 const items = defineModel({ type: Array, required: true });
+// US-TB09: an incomplete manual draft can be saved with missing fields; pass
+// strict=false to lift the native "required" constraint while editing one.
+const { strict = true } = defineProps({ strict: { type: Boolean, default: true } });
 const { t } = useI18n(),
   uid = useId();
 </script>
@@ -28,22 +31,22 @@ const { t } = useI18n(),
     </div>
     <div class="item-fields">
       <Field :label="t('description')" v-slot="{ id }"
-        ><InputText :id="id" v-model="entry.description" required maxlength="250" /></Field
+        ><InputText :id="id" v-model="entry.description" :required="strict" maxlength="250" /></Field
       ><Field :label="t('quantity')" v-slot="{ id }"
         ><InputNumber
           :input-id="id"
           v-model="entry.quantity"
           :min="0.001"
           :max-fraction-digits="3"
-          required /></Field
+          :required="strict" /></Field
       ><Field :label="t('unit')" v-slot="{ id }"
-        ><InputText :id="id" v-model="entry.unitOfMeasure" required maxlength="30"
+        ><InputText :id="id" v-model="entry.unitOfMeasure" :required="strict" maxlength="30"
       /></Field>
     </div>
     <h3>{{ t("requirements") }}</h3>
     <div v-for="(req, ri) in entry.requirements" :key="ri" class="requirement-form">
       <Field :label="t('requirementName')" v-slot="{ id }"
-        ><InputText :id="id" v-model="req.name" required maxlength="150" /></Field
+        ><InputText :id="id" v-model="req.name" :required="strict" maxlength="150" /></Field
       ><Field :label="t('operator')" v-slot="{ id }"
         ><Select
           :input-id="id"
@@ -57,7 +60,7 @@ const { t } = useI18n(),
           option-label="label"
           option-value="value" /></Field
       ><Field :label="t('expectedValue')" v-slot="{ id }"
-        ><InputText :id="id" v-model="req.expectedValue" required maxlength="250" /></Field
+        ><InputText :id="id" v-model="req.expectedValue" :required="strict" maxlength="250" /></Field
       ><Field :label="t('unit')" v-slot="{ id }"
         ><InputText :id="id" v-model="req.unitOfMeasure" maxlength="30" /></Field
       ><label class="check-label" :for="`${uid}-mandatory-${index}-${ri}`"

@@ -23,6 +23,18 @@ export const router = createRouter({
         import("../supply-requests/presentation/pages/request-form.vue"),
     },
     {
+      path: "/requests/drafts",
+      meta: { roles: ["ProductionSpecialist"] },
+      component: () =>
+        import("../supply-requests/presentation/pages/manual-draft-list.vue"),
+    },
+    {
+      path: "/requests/drafts/:id",
+      meta: { roles: ["ProductionSpecialist"] },
+      component: () =>
+        import("../supply-requests/presentation/pages/manual-draft-form.vue"),
+    },
+    {
       path: "/requests/:id",
       component: () =>
         import("../supply-requests/presentation/pages/request-detail.vue"),
