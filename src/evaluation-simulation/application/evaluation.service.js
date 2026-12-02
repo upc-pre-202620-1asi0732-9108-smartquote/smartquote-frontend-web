@@ -27,6 +27,11 @@ export class EvaluationService {
   listForRequest(id, signal) {
     return this.repository.listForRequest(id, signal);
   }
+  // US-TB03
+  compare(baseRunId, targetRunId) {
+    requireCondition(Boolean(baseRunId) && Boolean(targetRunId), "comparisonTargetRequired");
+    return this.repository.compare(baseRunId, targetRunId);
+  }
   // US21: needs saved criteria and more than one item to distribute.
   simulateDistributed(scenario, request) {
     requireCondition(Boolean(scenario?.scenarioId), "scenarioRequired");

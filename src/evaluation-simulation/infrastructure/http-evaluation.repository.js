@@ -2,6 +2,7 @@ import { EvaluationRepository } from "../domain/evaluation.repository.js";
 import { EvaluationScenario } from "../domain/evaluation-scenario.entity.js";
 import { Simulation } from "../domain/simulation.entity.js";
 import { SensitivityAnalysis } from "../domain/sensitivity.entity.js";
+import { SimulationComparison } from "../domain/simulation-comparison.entity.js";
 export class HttpEvaluationRepository extends EvaluationRepository {
   constructor(http) {
     super();
@@ -74,5 +75,14 @@ export class HttpEvaluationRepository extends EvaluationRepository {
   async listForRequest(requestId, signal) {
     return (await this.http.request(`/purchase-requests/${requestId}/simulations`, { signal }))
       .map((dto) => new Simulation(dto));
+  }
+  // US-TB03
+  async compare(baseRunId, targetRunId) {
+    return new SimulationComparison(
+      await this.http.request(
+        `/simulations/${encodeURIComponent(baseRunId)}/comparison?` +
+          new URLSearchParams({ targetRunId }),
+      ),
+    );
   }
 }
