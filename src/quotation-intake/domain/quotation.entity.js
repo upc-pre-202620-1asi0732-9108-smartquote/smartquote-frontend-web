@@ -23,6 +23,10 @@ export class Quotation {
       "mappingRequired",
     );
   }
+  // US-TB06: a candidate chosen from documented evidence resolves a contradictory field.
+  static validateConflictResolution(reason) {
+    requireCondition((reason ?? "").trim().length > 0, "reasonRequired");
+  }
   static editable(path) {
     return /^(supplier\.(businessName|taxIdentifier)|validUntil|currency|deliveryLeadTimeDays|lines\[\d+\]\.(description|quantity|unitOfMeasure|unitPrice|specifications\[\d+\]\.value))$/.test(
       path,

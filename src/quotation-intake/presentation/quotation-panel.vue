@@ -33,6 +33,9 @@ const uploadVisible = ref(false),
   results = ref([]),
   selectedId = ref(""),
   editField = ref(null),
+  resolvingField = ref(null),
+  resolveCandidateId = ref(null),
+  resolveReason = ref(""),
   specificationLine = ref(null),
   newSpecification = ref({ name: "", value: "", unitOfMeasure: "", sourcePageNumber: 1, sourceTextReference: "", reason: "" }),
   value = ref(""),
@@ -157,6 +160,18 @@ async function correct() {
     );
     editField.value = null;
     reviewed.value = false;
+    await props.refresh();
+  }, t("saved"));
+}
+async function resolveConflict() {
+  await props.execute(async () => {
+    await services.value.quotations.resolveConflict(
+      selected.value,
+      resolvingField.value.fieldId,
+      resolveCandidateId.value,
+      resolveReason.value,
+    );
+    resolvingField.value = null;
     await props.refresh();
   }, t("saved"));
 }
@@ -292,7 +307,17 @@ async function confirm() {
           <strong>{{ label(field.fieldPath) }}</strong
           ><Status :value="field.status" />
         </div>
-        <p class="field-value">{{ field.currentValue ?? "—" }}</p>
+        <p v-if="field.hasPendingConflict" class="invalid">{{ t("conflictingValues") }}</p>
+        <p v-else class="field-value">{{ field.currentValue ?? "—" }}</p>
+        <ul v-if="field.hasPendingConflict" class="candidate-list">
+          <li v-for="candidate in field.candidates" :key="candidate.id">
+            <strong>{{ candidate.value }}</strong>
+            <small class="muted block"
+              >{{ t("page") }} {{ candidate.evidence.pageNumber }} ·
+              {{ candidate.evidence.fragment }}</small
+            >
+          </li>
+        </ul>
         <details>
           <summary>
             {{ t("evidence") }} · {{ t("page") }} {{ field.sourcePageNumber }} ·
@@ -310,7 +335,18 @@ async function confirm() {
           </p>
         </details>
         <Button
-          v-if="
+          v-if="field.hasPendingConflict && selected.status === 'RequiresVerification'"
+          :label="t('resolveConflict')"
+          icon="pi pi-check-square"
+          text
+          :disabled="busy"
+          @click="
+            resolvingField = field;
+            resolveCandidateId = null;
+            resolveReason = '';
+          "
+        /><Button
+          v-else-if="
             Quotation.editable(field.fieldPath) &&
             selected.status === 'RequiresVerification'
           "
@@ -457,6 +493,48 @@ async function confirm() {
           required
           :disabled="busy" /></Field
       ><Button type="submit" :label="t('save')" :loading="busy" /></form
+  ></Dialog>
+  <Dialog
+    :visible="!!resolvingField"
+    modal
+    :header="t('resolveConflict')"
+    :style="{ width: '36rem' }"
+    @update:visible="
+      (visible) => {
+        if (!visible) resolvingField = null;
+      }
+    "
+    ><form class="stack" @submit.prevent="resolveConflict">
+      <Feedback :error="error" />
+      <p class="help-text">{{ t("resolveConflictHelp") }}</p>
+      <Field :label="t('candidateValue')" v-slot="{ id }"
+        ><Select
+          :input-id="id"
+          :aria-label="t('candidateValue')"
+          v-model="resolveCandidateId"
+          :options="
+            (resolvingField?.candidates ?? []).map((candidate) => ({
+              value: candidate.id,
+              label: `${candidate.value} · ${t('page')} ${candidate.evidence.pageNumber}`,
+            }))
+          "
+          option-label="label"
+          option-value="value"
+          required
+      /></Field>
+      <Field :label="t('reason')" v-slot="{ id }"
+        ><Textarea
+          :id="id"
+          v-model="resolveReason"
+          rows="3"
+          required
+          :disabled="busy" /></Field
+      ><Button
+        type="submit"
+        :label="t('save')"
+        :loading="busy"
+        :disabled="!resolveCandidateId"
+      /></form
   ></Dialog>
   <Dialog
     :visible="!!specificationLine"

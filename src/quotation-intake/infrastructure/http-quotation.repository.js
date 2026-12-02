@@ -45,6 +45,15 @@ export class HttpQuotationRepository extends QuotationRepository {
       { method: "POST", body: JSON.stringify({ ...data, expectedVersion: quote.version }) },
     );
   }
+  resolveConflict(quote, fieldId, candidateId, reason) {
+    return this.http.request(
+      `/quotations/${quote.quotationId}/fields/${fieldId}/conflict-resolution`,
+      {
+        method: "POST",
+        body: JSON.stringify({ candidateId, reason, expectedVersion: quote.version }),
+      },
+    );
+  }
   async expiryAlerts(unreadOnly, signal) {
     return (
       await this.http.request(

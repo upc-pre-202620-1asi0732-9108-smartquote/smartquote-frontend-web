@@ -33,6 +33,17 @@ export class QuotationService {
       data.reason.trim() && Number(data.sourcePageNumber) > 0, "invalidRequirement");
     return this.repository.addSpecification(quote, lineId, data);
   }
+  // US-TB06
+  resolveConflict(quote, fieldId, candidateId, reason) {
+    const field = quote.fields.find((f) => f.fieldId === fieldId);
+    requireCondition(field?.hasPendingConflict, "fieldReadOnly");
+    requireCondition(
+      field.candidates.some((c) => c.id === candidateId),
+      "invalidRequirement",
+    );
+    Quotation.validateConflictResolution(reason);
+    return this.repository.resolveConflict(quote, fieldId, candidateId, reason.trim());
+  }
   // US17
   expiryAlerts(unreadOnly = false, signal) {
     return this.repository.expiryAlerts(unreadOnly, signal);
