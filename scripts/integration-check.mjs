@@ -184,6 +184,17 @@ assert(
   ),
 );
 passed("line mappings and verified quotations");
+// US18: verified quotations do not make their suppliers eligible for a new purchase.
+const taxIdentifiers = new Set([qA.supplierTaxIdentifier, qB.supplierTaxIdentifier]);
+const suppliers = await manager.services.eligibility.list();
+for (const taxIdentifier of taxIdentifiers) {
+  const supplier = suppliers.find((entry) => entry.taxIdentifier === taxIdentifier);
+  assert(supplier, `No supplier account for ${taxIdentifier}`);
+  assert.equal(supplier.status, "Pending");
+  const enabled = await manager.services.eligibility.decide(supplier, "enable", "Verified integration-test supplier");
+  assert.equal(enabled.status, "Enabled");
+}
+passed("US18 manager enables the quoted suppliers");
 const criteria = defaultCriteria(request);
 let scenario = await analyst.saveScenario(request.requestId, criteria);
 await analyst.changeStatus(request, "Evaluation", "Ready for comparison");

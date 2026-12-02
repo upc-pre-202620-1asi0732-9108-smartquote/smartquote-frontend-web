@@ -160,6 +160,21 @@ test("@live US02 US03 US04 US05 US06 US07 US08 US10 US11 — production creates 
     ).toBeEnabled();
   }
   await expect(page.getByRole("button", { name: "Start evaluation", exact: true })).toHaveCount(0);
+
+  // US18: the Stub adapter produces the same supplier for both PDFs.
+  const requestUrl = page.url();
+  await page.getByRole("link", { name: /Supplier enablement/ }).click();
+  const supplier = page.getByRole("row").filter({ hasText: "00000000000" });
+  await expect(supplier).toBeVisible();
+  // The HTTP integration suite may already have enabled it in this test database.
+  if (await supplier.getByText("Pending", { exact: true }).count()) {
+    await supplier.getByRole("button", { name: "Local Demo Supplier", exact: true }).click();
+    await page.getByLabel("Reason", { exact: true }).fill("Verified browser-test supplier");
+    await page.getByRole("button", { name: "Enable supplier", exact: true }).click();
+  }
+  await expect(supplier.getByText("Enabled", { exact: true })).toBeVisible();
+  await page.goto(requestUrl);
+
   await page.getByRole("tab", { name: "Comparison", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Run comparison", exact: true }),
@@ -190,9 +205,12 @@ test("@live US02 US03 US04 US05 US06 US07 US08 US10 US11 — production creates 
       exact: true,
     })
     .check();
+  await expect(page.getByText("No budget configured", { exact: true })).toBeVisible();
+  const approve = page.getByRole("button", { name: "Approve and generate order", exact: true });
+  await expect(approve).toBeEnabled();
   const [orderResponse] = await Promise.all([
     page.waitForResponse((response) => response.request().method() === "POST" && /\/purchase-orders$/.test(new URL(response.url()).pathname)),
-    page.getByRole("button", { name: "Approve and generate order", exact: true }).click(),
+    approve.click(),
   ]);
   expect(orderResponse.status()).toBe(201);
   const approved = await orderResponse.json();
