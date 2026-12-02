@@ -34,6 +34,12 @@ export class PurchaseRequestService {
     requireCondition(request.status === "Draft", "draftOnly");
     return this.repository.captureDraft(request, data);
   }
+  // US-TB02: reopening an occurrence resumes its last saved progress, not the
+  // schedule's original template.
+  draftProgress(request) {
+    requireCondition(request.status === "Draft", "draftOnly");
+    return this.repository.getDraftProgress(request);
+  }
   changeStatus(request, status, reason) {
     new PurchaseRequest(request).assertTransition(status, reason);
     return this.repository.changeStatus(request, status, reason);
