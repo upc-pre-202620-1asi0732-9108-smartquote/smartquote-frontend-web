@@ -45,12 +45,21 @@ onMounted(() => {
       };
     });
 });
-async function submit() {
-  const result = await execute(() =>
-    draftId
-      ? services.value.requests.editDraft(draft.value, form.value)
-      : services.value.requests.create(form.value),
+async function create() {
+  const result = await execute(() => services.value.requests.create(form.value));
+  if (result) router.push("/requests/" + result.requestId);
+}
+// US-TB02: a partial adjustment to this occurrence is saved without full
+// validation; the schedule itself is never touched.
+async function saveProgress() {
+  const result = await execute(
+    () => services.value.requests.saveDraftProgress(draft.value, form.value),
+    t("draftSaved"),
   );
+  if (result) draft.value = { ...draft.value, version: result.version };
+}
+async function submitDraft() {
+  const result = await execute(() => services.value.requests.submitDraft(draft.value));
   if (result) router.push("/requests/" + result.requestId);
 }
 </script>
@@ -78,7 +87,7 @@ async function submit() {
   <p v-else-if="draft && !draft.isDraft" class="empty-state">
     {{ t("draftUnavailable") }}
   </p>
-  <form v-else @submit.prevent="submit" class="stack">
+  <form v-else @submit.prevent="draftId ? saveProgress() : create()" class="stack">
     <fieldset :disabled="busy" class="form-fieldset">
       <div class="panel form-grid">
         <Field :label="t('requiredDate')" v-slot="{ id }"
@@ -87,7 +96,7 @@ async function submit() {
             v-model="form.requiredDate"
             type="date"
             :min="todayIso"
-            required /></Field
+            :required="!draftId" /></Field
         ><Field :label="t('priority')" v-slot="{ id }"
           ><Select
             :input-id="id"
@@ -103,14 +112,22 @@ async function submit() {
             option-value="value"
         /></Field>
       </div>
-      <ItemsEditor v-model="form.items" />
+      <ItemsEditor v-model="form.items" :strict="!draftId" />
     </fieldset>
+    <p v-if="draftId" class="help-text">{{ t("draftHelp") }}</p>
     <div class="actions">
       <Button
         type="submit"
         :label="draftId ? t('saveDraft') : t('submitRequest')"
         icon="pi pi-check"
+        :outlined="Boolean(draftId)"
         :loading="busy"
+      /><Button
+        v-if="draftId"
+        :label="t('submitDraft')"
+        icon="pi pi-send"
+        :disabled="busy"
+        @click="submitDraft"
       />
     </div>
   </form>
