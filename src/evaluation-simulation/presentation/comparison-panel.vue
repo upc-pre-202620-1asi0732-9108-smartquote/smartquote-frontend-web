@@ -5,6 +5,7 @@ import Button from "primevue/button";
 import Slider from "primevue/slider";
 import Message from "primevue/message";
 import Select from "primevue/select";
+import Field from "../../shared/presentation/components/form-field.vue";
 import { useWorkspace } from "../../shared/presentation/use-workspace.js";
 import { useFormat } from "../../shared/presentation/format.js";
 import { defaultCriteria } from "../domain/evaluation-scenario.entity.js";
@@ -112,6 +113,20 @@ async function compareRuns() {
 const otherRuns = computed(() =>
   historyRuns.value.filter((run) => run.simulationRunId !== props.simulation?.simulationRunId),
 );
+// US-TB04: compare a variant that fixes one eligible supplier for a given item against the baseline.
+const pinnedItemId = ref(null),
+  pinnedQuotationId = ref(null),
+  distributedPreview = ref(null);
+async function previewDistributed() {
+  await props.execute(async () => {
+    const current = await savedScenario();
+    distributedPreview.value = await services.value.evaluations.previewDistributed(
+      current.scenarioId,
+      pinnedItemId.value,
+      pinnedQuotationId.value,
+    );
+  });
+}
 function friendlyExplanation(raw) {
   if (!raw) return t("criterionNoEvidence");
   const legacy = /^(.*?): '([^']*)' (satisfies|does not satisfy) (Equals|Contains|GreaterThanOrEqual|LessThanOrEqual) '([^']*)'\.$/.exec(raw);
@@ -190,6 +205,62 @@ function friendlyExplanation(raw) {
       />
     </div>
     <p class="help-text">{{ t("comparisonHelp") }}</p>
+    <details v-if="request.items.length > 1" class="technical-criteria">
+      <summary>{{ t("previewFixedSupplier") }}</summary>
+      <p class="help-text">{{ t("previewFixedSupplierHelp") }}</p>
+      <div class="form-grid">
+        <Field :label="t('fixItem')" v-slot="{ id }"
+          ><Select
+            :input-id="id"
+            v-model="pinnedItemId"
+            :options="request.items.map((item) => ({ value: item.itemId, label: item.description }))"
+            option-label="label"
+            option-value="value"
+            :placeholder="t('selectItem')" /></Field
+        ><Field :label="t('fixSupplier')" v-slot="{ id }"
+          ><Select
+            :input-id="id"
+            v-model="pinnedQuotationId"
+            :options="
+              verified.map((q) => ({ value: q.quotationId, label: q.supplierBusinessName }))
+            "
+            option-label="label"
+            option-value="value"
+            :placeholder="t('chooseSupplier')" /></Field
+        >
+      </div>
+      <Button
+        :label="t('previewVariant')"
+        icon="pi pi-filter"
+        outlined
+        :disabled="busy || !pinnedItemId || !pinnedQuotationId"
+        @click="previewDistributed"
+      />
+      <template v-if="distributedPreview">
+        <Message v-if="!distributedPreview.canUseVariant" severity="warn">
+          {{ t("fixedSupplierNotViable") }}
+          <ul>
+            <li v-for="(issue, index) in distributedPreview.issues" :key="index">
+              {{ issue.message }}
+            </li>
+          </ul>
+        </Message>
+        <template v-else>
+          <p>
+            {{ t("baselineTotal") }}: {{ format.money(distributedPreview.baseline.totalPen, "PEN") }}
+            · {{ t("variantTotal") }}: {{ format.money(distributedPreview.variant.totalPen, "PEN") }}
+            · {{ t("difference") }}:
+            <strong>{{ format.money(distributedPreview.differencePen, "PEN") }}</strong>
+          </p>
+          <ul class="requirements">
+            <li v-for="allocation in distributedPreview.variant.allocations" :key="allocation.requestedItemId">
+              {{ allocation.description }} → <strong>{{ allocation.supplierBusinessName }}</strong>
+              · {{ format.money(allocation.amountPen, "PEN") }}
+            </li>
+          </ul>
+        </template>
+      </template>
+    </details>
   </section>
   <template v-if="simulation"
     ><div class="comparison-toolbar">

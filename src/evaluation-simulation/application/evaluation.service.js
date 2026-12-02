@@ -32,6 +32,14 @@ export class EvaluationService {
     requireCondition(Boolean(baseRunId) && Boolean(targetRunId), "comparisonTargetRequired");
     return this.repository.compare(baseRunId, targetRunId);
   }
+  // US-TB04
+  previewDistributed(scenarioId, requestedItemId, quotationId) {
+    requireCondition(
+      Boolean(scenarioId) && Boolean(requestedItemId) && Boolean(quotationId),
+      "distributedPinRequired",
+    );
+    return this.repository.previewDistributed(scenarioId, requestedItemId, quotationId);
+  }
   // US21: needs saved criteria and more than one item to distribute.
   simulateDistributed(scenario, request) {
     requireCondition(Boolean(scenario?.scenarioId), "scenarioRequired");
