@@ -1,8 +1,9 @@
 <script setup>
-import { ref, computed, nextTick } from "vue";
+import { ref, computed, nextTick, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
+import InputNumber from "primevue/inputnumber";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import Checkbox from "primevue/checkbox";
@@ -41,7 +42,11 @@ const uploadVisible = ref(false),
   value = ref(""),
   reason = ref(""),
   evidencePage = ref(null),
+  evidencePageNumber = ref(1),
+  includeEvidence = ref(false),
+  evidenceText = ref(null),
   evidenceFragment = ref(""),
+  evidenceOffset = ref(null),
   reviewed = ref(false),
   showAllFields = ref(false),
   mappings = ref({});
@@ -53,6 +58,7 @@ const supplier = ref({
 const selected = computed(() =>
   props.quotes.find((q) => q.quotationId === selectedId.value),
 );
+const hasPendingConflicts = computed(() => selected.value?.fields.some((field) => field.hasPendingConflict));
 const reviewFields = computed(() => {
   const fields = selected.value?.fields ?? [];
   return [...fields]
@@ -152,13 +158,36 @@ async function process(quote) {
     if (updated) select(updated);
   }, t("saved"));
 }
+function clearEvidence() {
+  evidencePage.value = null;
+  evidenceFragment.value = "";
+  evidenceOffset.value = null;
+}
+watch(evidencePageNumber, clearEvidence);
+function openCorrection(field) {
+  editField.value = field;
+  value.value = field.currentValue || "";
+  reason.value = "";
+  includeEvidence.value = false;
+  evidencePageNumber.value = Math.max(1, field.sourcePageNumber || 1);
+  clearEvidence();
+}
+function useEvidenceSelection() {
+  const text = evidenceText.value;
+  const selection = text.value.slice(text.selectionStart, text.selectionEnd);
+  if (!selection.trim()) return;
+  evidenceFragment.value = selection.trim();
+  evidenceOffset.value = text.selectionStart + selection.length - selection.trimStart().length;
+}
 async function correct() {
+  if (includeEvidence.value && (!evidencePage.value || !evidenceFragment.value.trim())) return;
   await props.execute(async () => {
-    const evidence = evidenceFragment.value.trim() && evidencePage.value
+    const evidence = includeEvidence.value
       ? {
           documentSha256: evidencePage.value.documentSha256,
           pageNumber: evidencePage.value.pageNumber,
           fragment: evidenceFragment.value.trim(),
+          offset: evidenceOffset.value,
         }
       : null;
     await services.value.quotations.correct(
@@ -169,19 +198,18 @@ async function correct() {
       evidence,
     );
     editField.value = null;
-    evidencePage.value = null;
-    evidenceFragment.value = "";
+    clearEvidence();
     reviewed.value = false;
     await props.refresh();
   }, t("saved"));
 }
 // US-TB07
-async function loadEvidencePage(pageNumber) {
+async function loadEvidencePage() {
+  const page = evidencePageNumber.value;
+  if (!Number.isInteger(page) || page < 1) return;
+  clearEvidence();
   await props.execute(async () => {
-    evidencePage.value = await services.value.quotations.documentPage(
-      selected.value.quotationId,
-      pageNumber,
-    );
+    evidencePage.value = await services.value.quotations.documentPage(selected.value.quotationId, page);
   });
 }
 async function resolveConflict() {
@@ -193,6 +221,7 @@ async function resolveConflict() {
       resolveReason.value,
     );
     resolvingField.value = null;
+    reviewed.value = false;
     await props.refresh();
   }, t("saved"));
 }
@@ -330,9 +359,12 @@ async function confirm() {
         </div>
         <p v-if="field.hasPendingConflict" class="invalid">{{ t("conflictingValues") }}</p>
         <p v-else class="field-value">{{ field.currentValue ?? "—" }}</p>
-        <ul v-if="field.hasPendingConflict" class="candidate-list">
+        <ul v-if="field.candidates?.length" class="candidate-list">
           <li v-for="candidate in field.candidates" :key="candidate.id">
             <strong>{{ candidate.value }}</strong>
+            <span v-if="field.selectedCandidateId" class="muted">
+              · {{ t(candidate.id === field.selectedCandidateId ? "candidateSelected" : "candidateDiscarded") }}
+            </span>
             <small class="muted block"
               >{{ t("page") }} {{ candidate.evidence.pageNumber }} ·
               {{ candidate.evidence.fragment }}</small
@@ -350,10 +382,13 @@ async function confirm() {
           <small
             >{{ t("originalValue") }}: {{ field.originalValue ?? "—" }}</small
           >
-          <p v-for="(correction, index) in field.corrections" :key="index">
-            {{ correction.previousValue }} → {{ correction.correctedValue }} ·
-            {{ correction.reason }}
-          </p>
+          <div v-for="(correction, index) in field.corrections" :key="index">
+            <p>{{ correction.previousValue }} → {{ correction.correctedValue }} · {{ correction.reason }}</p>
+            <template v-if="correction.evidence">
+              <p>{{ t("page") }} {{ correction.evidence.pageNumber }} · {{ t("evidenceAuthor") }}: {{ correction.correctedBy }}</p>
+              <blockquote>{{ correction.evidence.fragment }}</blockquote>
+            </template>
+          </div>
         </details>
         <Button
           v-if="field.hasPendingConflict && selected.status === 'RequiresVerification'"
@@ -375,13 +410,7 @@ async function confirm() {
           icon="pi pi-pencil"
           text
           :disabled="busy"
-          @click="
-            editField = field;
-            value = field.currentValue || '';
-            reason = '';
-            evidencePage = null;
-            evidenceFragment = '';
-          "
+          @click="openCorrection(field)"
         /><small
           v-else-if="!Quotation.editable(field.fieldPath)"
           class="muted"
@@ -430,12 +459,12 @@ async function confirm() {
             input-id="review-fields"
             v-model="reviewed"
             binary
-            :disabled="busy"
+            :disabled="busy || hasPendingConflicts"
           />{{ t("confirmReview") }}</label
         ><Button
           :label="t('verify')"
           icon="pi pi-check"
-          :disabled="busy || !reviewed"
+          :disabled="busy || !reviewed || hasPendingConflicts"
           @click="confirm" /></template
     ></template>
   </section>
@@ -503,8 +532,7 @@ async function confirm() {
       (visible) => {
         if (!visible) {
           editField = null;
-          evidencePage = null;
-          evidenceFragment = '';
+          clearEvidence();
         }
       }
     "
@@ -519,26 +547,29 @@ async function confirm() {
           rows="3"
           required
           :disabled="busy" /></Field
-      ><details>
-        <summary>{{ t('linkEvidence') }}</summary>
-        <p class="help-text">{{ t('linkEvidenceHelp') }}</p>
-        <Button
-          type="button"
-          :label="t('viewPage') + ' ' + editField?.sourcePageNumber"
-          text
-          size="small"
-          :disabled="busy"
-          @click="loadEvidencePage(editField.sourcePageNumber)"
-        />
-        <blockquote v-if="evidencePage">{{ evidencePage.text }}</blockquote>
-        <Field :label="t('exactFragment')" v-slot="{ id }"
-          ><InputText
-            :id="id"
-            v-model="evidenceFragment"
-            :disabled="busy || !evidencePage" /></Field
-        >
-      </details>
-      <Button type="submit" :label="t('save')" :loading="busy" /></form
+      >
+      <label class="check-label" for="correction-evidence">
+        <Checkbox input-id="correction-evidence" v-model="includeEvidence" binary :disabled="busy" />
+        {{ t("linkEvidence") }}
+      </label>
+      <div v-if="includeEvidence" class="stack">
+        <p class="help-text">{{ t("linkEvidenceHelp") }}</p>
+        <Field :label="t('evidencePageNumber')" v-slot="{ id }">
+          <InputNumber :input-id="id" v-model="evidencePageNumber" :min="1" :use-grouping="false" :disabled="busy" />
+        </Field>
+        <Button type="button" :label="t('viewPage')" text :disabled="busy || !evidencePageNumber" @click="loadEvidencePage" />
+        <template v-if="evidencePage">
+          <small v-if="evidencePage.pageCount">{{ t("evidencePageCount", { page: evidencePage.pageNumber, total: evidencePage.pageCount }) }}</small>
+          <textarea ref="evidenceText" rows="5" :aria-label="t('evidence')" :value="evidencePage.text" readonly></textarea>
+          <Button type="button" :label="t('useEvidenceSelection')" text :disabled="busy" @click="useEvidenceSelection" />
+        </template>
+        <Field :label="t('exactFragment')" v-slot="{ id }">
+          <InputText :id="id" v-model="evidenceFragment" maxlength="600" :disabled="busy || !evidencePage"
+            @update:model-value="evidenceOffset = null" />
+        </Field>
+      </div>
+      <Button type="submit" :label="t('save')" :loading="busy"
+        :disabled="includeEvidence && (!evidencePage || !evidenceFragment.trim())" /></form
   ></Dialog>
   <Dialog
     :visible="!!resolvingField"

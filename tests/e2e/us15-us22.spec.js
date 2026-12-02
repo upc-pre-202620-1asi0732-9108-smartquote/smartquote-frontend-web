@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-// Contract tests with intercepted responses: they exercise the web screens of US15–US22
-// against the documented API shapes. Rules and persistence are verified by the backend suites.
+// Contract tests exercise core and To-Be purchasing screens
+// against intercepted API responses. Backend suites verify rules and persistence.
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const REQUEST = uid(1), ITEM_A = uid(2), ITEM_B = uid(3), REQ_A = uid(4), REQ_B = uid(5);
 const SPECIALIST = uid(10), ANALYST = uid(11), MANAGER = uid(12);
@@ -223,4 +223,205 @@ test("US16 E1 US15 E2 — specialist registers a recurring schedule and answers 
   expect(state.sent.answer).toEqual({ answer: "Sí, 21 % de proteína cruda.", expectedVersion: 1 });
   await expect(page.getByRole("button", { name: "Propose a change", exact: true })).toBeEnabled();
   expect(errors).toEqual([]);
+});
+
+test("US-TB03 E1 E2 — a historical comparison explains contributions and input differences", async ({ page }) => {
+  const { state } = await start(page, "PurchaseManager");
+  const targetId = uid(95);
+  const base = { ...distributedRun, mode: "SingleSupplier", distribution: null };
+  state.runs = [base, { ...base, simulationRunId: targetId, criteriaVersion: 2 }];
+  await page.route(/\/simulations\/[^/]+\/comparison\?/, (route) => route.fulfill({
+    json: {
+      baseCriteriaVersion: 1, targetCriteriaVersion: 2,
+      weightsChanged: true, leaderChanged: true, canAttributeChangesToWeights: false,
+      warning: "The quotation's version also changed.",
+      inputDifferences: [{ code: "QUOTATION_VERSION_CHANGED", explanation: "Quotation changed" }],
+      criteria: [{ key: "price", name: "Total price", baseWeight: 60, targetWeight: 30 }],
+      suppliers: [{ supplierKey: SUPPLIER, supplierName: "Avícola Norte", quotations: [{
+        quotationId: QUOTE_A, baseRank: 2, targetRank: 1, rankChange: 1,
+        baseScore: .4, targetScore: .55, scoreChange: .15,
+        contributions: [{ key: "price", name: "Total price", baseContribution: .2, targetContribution: .05, contributionChange: -.15 }],
+      }] }],
+    },
+  }));
+  await page.goto(`/#/requests/${REQUEST}?tab=comparison`);
+  await page.getByText("Compare with another saved simulation", { exact: true }).click();
+  await page.getByRole("combobox", { name: "Select a saved simulation", exact: true }).click();
+  await page.getByRole("option", { name: /Version 2/i }).click();
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(page.getByText("The quotation's version also changed.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Total price: 20 → 5 \(-15\)/ })).toBeVisible();
+});
+
+test("US-TB04 E2 — preview identifies the failed item and does not change the saved scenario", async ({ page }) => {
+  const { errors } = await start(page, "PurchaseAnalyst");
+  let preview;
+  await page.route("**/distributed-simulations/preview", (route) => {
+    preview = route.request().postDataJSON();
+    return route.fulfill({ json: { canUseVariant: false, issues: [{ requestedItemId: ITEM_B, message: "Insufficient quantity" }] } });
+  });
+  await page.goto(`/#/requests/${REQUEST}?tab=comparison`);
+  await page.getByText("Try a distributed variant with a fixed supplier", { exact: true }).click();
+  const summary = page.locator("details").filter({ hasText: "Try a distributed variant with a fixed supplier" });
+  await summary.getByRole("combobox").nth(0).click();
+  await page.getByRole("option", { name: "Vacuna Newcastle", exact: true }).click();
+  await summary.getByRole("combobox").nth(1).click();
+  await page.getByRole("option", { name: "Avícola Norte", exact: true }).click();
+  await summary.getByRole("button", { name: "Preview variant", exact: true }).click();
+  await expect(summary.getByText(/Vacuna Newcastle:\s*Insufficient quantity/)).toBeVisible();
+  expect(preview).toEqual({ requestedItemId: ITEM_B, quotationId: QUOTE_A });
+  expect(errors).toEqual([]);
+});
+
+test("US-TB07 E1 E2 — correction uses a verified page different from the original source", async ({ page }) => {
+  await start(page, "PurchaseAnalyst");
+  const fieldId = uid(96);
+  await page.route(`**/purchase-requests/${REQUEST}/quotations`, (route) => route.fulfill({
+    json: [{ ...quote(QUOTE_A, "Avícola Norte", 3), status: "RequiresVerification", fields: [{
+      fieldId, fieldPath: "lines[0].unitPrice", originalValue: "3", currentValue: "3", sourcePageNumber: 1,
+      confidence: .9, isRequired: true, status: "Resolved", corrections: [],
+    }] }],
+  }));
+  let correction;
+  await page.route(`**/quotations/${QUOTE_A}/document/pages/*`, (route) => {
+    if (route.request().url().endsWith("/99")) return route.fulfill({ status: 422, json: { detail: "The page does not exist." } });
+    return route.fulfill({ json: { documentSha256: "a".repeat(64), pageNumber: 2, pageCount: 2, text: "PEN 4.25 PEN 4.25" } });
+  });
+  await page.route(`**/quotations/${QUOTE_A}/fields/${fieldId}`, (route) => {
+    correction = route.request().postDataJSON();
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`/#/requests/${REQUEST}?tab=quotes`);
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Correct value", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Value", { exact: true }).fill("4.25");
+  await dialog.getByLabel("Reason", { exact: true }).fill("Verified against page 2");
+  await dialog.getByRole("checkbox", { name: /Link evidence/ }).check();
+  const number = dialog.getByRole("spinbutton");
+  await number.fill("99");
+  await number.press("Tab");
+  await dialog.getByRole("button", { name: "View page", exact: true }).click();
+  await expect(dialog.getByText(/The page does not exist/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await number.fill("2");
+  await number.press("Tab");
+  await dialog.getByRole("button", { name: "View page", exact: true }).click();
+  await expect(dialog.getByText("Page 2 of 2")).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Source evidence", exact: true }).evaluate((text) => text.setSelectionRange(9, 17));
+  await dialog.getByRole("button", { name: "Use selected text", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  expect(correction.evidence).toEqual({
+    documentSha256: "a".repeat(64), pageNumber: 2, fragment: "PEN 4.25", offset: 9,
+  });
+});
+
+test("US-TB09 E2 — submitting saves the visible draft and uses the returned version", async ({ page }) => {
+  const { state } = await start(page, "ProductionSpecialist");
+  const draftId = uid(97);
+  const content = { requiredDate: "2099-12-25", priority: "Normal", items: baseRequest.items };
+  let stored;
+  let sent;
+  await page.route(`**/purchase-request-drafts/${draftId}`, (route) => {
+    if (route.request().method() === "PUT") {
+      stored = route.request().postDataJSON();
+      return route.fulfill({ json: { draftId, version: 3, status: "Draft", content: stored.content } });
+    }
+    return route.fulfill({ json: { draftId, version: 2, status: "Draft", content } });
+  });
+  await page.route(`**/purchase-request-drafts/${draftId}/submit`, (route) => {
+    sent = route.request().postDataJSON();
+    state.request = { ...baseRequest, status: "Submitted" };
+    return route.fulfill({ json: { requestId: REQUEST } });
+  });
+  await page.goto(`/#/requests/drafts/${draftId}`);
+  await page.getByLabel("Expected value", { exact: true }).first().fill("21");
+  await page.getByRole("button", { name: "Send to purchasing", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/requests/${REQUEST}$`));
+  expect(stored.expectedVersion).toBe(2);
+  expect(stored.content.items[0].requirements[0].expectedValue).toBe("21");
+  expect(sent.expectedVersion).toBe(3);
+});
+
+test("US-TB02 E1 E2 — the recurring submit sends the last edit and retains it on rejection", async ({ page }) => {
+  const { state } = await start(page, "ProductionSpecialist");
+  state.request = { ...baseRequest, status: "Draft" };
+  const content = { requiredDate: "2099-12-25", priority: "Normal", items: baseRequest.items };
+  let captured;
+  let sent;
+  await page.route(`**/purchase-requests/${REQUEST}/draft`, (route) =>
+    route.fulfill({ json: { draftId: REQUEST, version: 4, status: "Draft", content } }),
+  );
+  await page.route(`**/purchase-requests/${REQUEST}/draft/capture`, (route) => {
+    captured = route.request().postDataJSON();
+    return route.fulfill({ json: { draftId: REQUEST, version: 5, status: "Draft", content: captured.content } });
+  });
+  await page.route(`**/purchase-requests/${REQUEST}/submit`, (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ status: 422, json: { detail: "Item 1: requirement 1 is incomplete." } });
+  });
+  await page.goto(`/#/requests/${REQUEST}/edit`);
+  const expected = page.getByLabel("Expected value", { exact: true }).first();
+  await expected.fill("");
+  await page.getByRole("button", { name: "Send to purchasing", exact: true }).click();
+  await expect(page.getByText(/Item 1: requirement 1 is incomplete/)).toBeVisible();
+  await expect(expected).toHaveValue("");
+  expect(captured.content.items[0].requirements[0].expectedValue).toBe("");
+  expect(sent.expectedVersion).toBe(5);
+});
+
+test("US-TB10 E1 — the manager can verify the selected decision even when its order is already visible", async ({ page }) => {
+  const { state } = await start(page, "PurchaseManager");
+  state.runs = [distributedRun];
+  state.request = { ...baseRequest, status: "Ordered" };
+  const order = { purchaseOrderId: uid(99), orderNumber: "PO-AUDIT", status: "Approved",
+    supplierBusinessName: "Avícola Norte", currency: "PEN", total: 4300, lines: [] };
+  await page.route(`**/purchase-requests/${REQUEST}/purchase-award`, (route) => route.fulfill({
+    json: { award: { id: uid(98), simulationRunId: RUN, totalPen: 4300 }, orders: [order] },
+  }));
+  let queries = 0;
+  await page.route(`**/simulations/${RUN}/approval-outcome`, (route) => {
+    expect(route.request().method()).toBe("GET");
+    queries++;
+    return route.fulfill({ json: { simulationRunId: RUN, status: "Issued", orders: [order] } });
+  });
+  await page.goto(`/#/requests/${REQUEST}?tab=order`);
+  await expect(page.locator(".order-document")).toBeVisible();
+  await page.getByRole("button", { name: "Check this decision's result", exact: true }).click();
+  await expect(page.getByText("This decision already issued the following order(s):")).toBeVisible();
+  expect(queries).toBe(1);
+});
+
+test("US-TB06 E1 E2 — verification stays blocked until the conflict is resolved and candidates remain visible", async ({ page }) => {
+  await start(page, "PurchaseAnalyst");
+  const fieldId = uid(96), first = uid(91), second = uid(92);
+  const field = {
+    fieldId, fieldPath: "lines[0].unitPrice", originalValue: "3", currentValue: null, sourcePageNumber: 1,
+    confidence: .9, isRequired: true, status: "Unresolved", corrections: [], hasPendingConflict: true,
+    candidates: [
+      { id: first, value: "3", evidence: { pageNumber: 1, fragment: "PEN 3" } },
+      { id: second, value: "4", evidence: { pageNumber: 2, fragment: "PEN 4" } },
+    ],
+  };
+  await page.route(`**/purchase-requests/${REQUEST}/quotations`, (route) => route.fulfill({
+    json: [{ ...quote(QUOTE_A, "Avícola Norte", 3), status: "RequiresVerification", fields: [field] }],
+  }));
+  await page.route(`**/quotations/${QUOTE_A}/fields/${fieldId}/conflict-resolution`, async (route) => {
+    const decision = route.request().postDataJSON();
+    expect(decision).toMatchObject({ candidateId: second, reason: "The final amount is on page 2" });
+    Object.assign(field, { currentValue: "4", hasPendingConflict: false, selectedCandidateId: second, status: "Resolved" });
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`/#/requests/${REQUEST}?tab=quotes`);
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Verify quotation", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Resolve conflict", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").click();
+  await page.getByRole("option", { name: /4 · Page 2/ }).click();
+  await dialog.getByLabel("Reason", { exact: true }).fill("The final amount is on page 2");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Discarded", { exact: false })).toBeVisible();
+  await expect(page.getByText("Selected", { exact: false })).toBeVisible();
+  await expect(page.getByText(/Page 1 · PEN 3/)).toBeVisible();
 });

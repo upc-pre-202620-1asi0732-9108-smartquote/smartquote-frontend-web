@@ -1,10 +1,11 @@
 export class ApiError extends Error {
-  constructor(status, code, detail = "") {
+  constructor(status, code, detail = "", problem = null) {
     super(detail || code);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.problem = problem;
   }
 }
 export class HttpClient {
@@ -42,7 +43,7 @@ export class HttpClient {
           .join(" ") ||
         problem.title ||
         "";
-      throw new ApiError(response.status, code, detail);
+      throw new ApiError(response.status, code, detail, problem);
     }
     return response;
   }
@@ -51,11 +52,11 @@ export class HttpClient {
     return response.status === 204 ? undefined : response.json();
   }
   // US-TB08: downloads a server-generated file (e.g. the simulation's Excel export).
-  async requestFile(path, init = {}) {
+  async requestFile(path, { fallbackFilename = "download", ...init } = {}) {
     const response = await this.fetch(path, { ...init, blob: true });
     const filename = /filename="?([^";]+)"?/.exec(
       response.headers.get("Content-Disposition") || "",
-    )?.[1] ?? "download";
+    )?.[1] ?? fallbackFilename;
     return { blob: await response.blob(), filename };
   }
 }

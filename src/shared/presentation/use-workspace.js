@@ -22,8 +22,15 @@ export function useFeedback() {
     } catch (e) {
       if (e.name !== "AbortError") {
         error.value = t("error." + (e.code || "unexpected"));
-        if (["api", "externalService"].includes(e.code) && e.detail)
+        const problem = e.problem;
+        if (problem?.code === "technical_proposal_outdated") {
+          error.value = t("technicalProposalRevisionNotice", {
+            previous: problem.baseTechnicalRevision,
+            current: problem.currentTechnicalRevision,
+          });
+        } else if (["api", "externalService"].includes(e.code) && e.detail) {
           error.value += " " + e.detail;
+        }
         if (e.status === 401) workspace.disconnect();
       }
     } finally {

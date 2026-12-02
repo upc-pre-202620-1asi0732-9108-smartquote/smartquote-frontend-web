@@ -88,7 +88,10 @@ export class HttpEvaluationRepository extends EvaluationRepository {
   }
   // US-TB08
   exportComparison(runId) {
-    return this.http.requestFile(`/simulations/${encodeURIComponent(runId)}/comparative-export`);
+    const id = encodeURIComponent(runId);
+    return this.http.requestFile(`/simulations/${id}/comparative-export`, {
+      fallbackFilename: `smartquote-simulacion-${id}.xlsx`,
+    });
   }
   // US-TB04
   async previewDistributed(scenarioId, requestedItemId, quotationId) {

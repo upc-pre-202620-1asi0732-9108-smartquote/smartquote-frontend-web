@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import Button from "primevue/button";
 import Slider from "primevue/slider";
@@ -100,8 +100,11 @@ const name = (id) =>
 const historyRuns = ref([]),
   targetRunId = ref(null),
   comparison = ref(null);
-async function loadHistory() {
-  historyRuns.value = await services.value.evaluations.listForRequest(props.request.requestId);
+async function loadHistory(event) {
+  if (!event.target.open) return;
+  await props.execute(async () => {
+    historyRuns.value = await services.value.evaluations.listForRequest(props.request.requestId);
+  });
 }
 async function compareRuns() {
   await props.execute(async () => {
@@ -112,17 +115,33 @@ async function compareRuns() {
   });
 }
 const otherRuns = computed(() =>
-  historyRuns.value.filter((run) => run.simulationRunId !== props.simulation?.simulationRunId),
+  historyRuns.value.filter((run) => !run.distributed && run.simulationRunId !== props.simulation?.simulationRunId),
 );
+watch(() => props.simulation?.simulationRunId, () => {
+  targetRunId.value = null;
+  comparison.value = null;
+});
+watch(targetRunId, () => {
+  comparison.value = null;
+});
+function leaderName(leader) {
+  return comparison.value.suppliers.find(({ supplierKey }) => supplierKey === leader?.supplierKey)
+    ?.supplierName ?? "—";
+}
+function delta(value, formatter = String) {
+  return value == null ? "—" : (value > 0 ? "+" : "") + formatter(value);
+}
 // US-TB04: compare a variant that fixes one eligible supplier for a given item against the baseline.
 const pinnedItemId = ref(null),
   pinnedQuotationId = ref(null),
   distributedPreview = ref(null);
+watch([pinnedItemId, pinnedQuotationId, dirty, () => props.scenario?.version], () => {
+  distributedPreview.value = null;
+});
 async function previewDistributed() {
   await props.execute(async () => {
-    const current = await savedScenario();
     distributedPreview.value = await services.value.evaluations.previewDistributed(
-      current.scenarioId,
+      props.scenario.scenarioId,
       pinnedItemId.value,
       pinnedQuotationId.value,
     );
@@ -215,6 +234,7 @@ function friendlyExplanation(raw) {
     <details v-if="request.items.length > 1" class="technical-criteria">
       <summary>{{ t("previewFixedSupplier") }}</summary>
       <p class="help-text">{{ t("previewFixedSupplierHelp") }}</p>
+      <p v-if="!scenario || dirty" class="help-text">{{ t("previewNeedsSavedScenario") }}</p>
       <div class="form-grid">
         <Field :label="t('fixItem')" v-slot="{ id }"
           ><Select
@@ -240,7 +260,7 @@ function friendlyExplanation(raw) {
         :label="t('previewVariant')"
         icon="pi pi-filter"
         outlined
-        :disabled="busy || !pinnedItemId || !pinnedQuotationId"
+        :disabled="busy || !canRun || !scenario || dirty || !pinnedItemId || !pinnedQuotationId"
         @click="previewDistributed"
       />
       <template v-if="distributedPreview">
@@ -248,6 +268,9 @@ function friendlyExplanation(raw) {
           {{ t("fixedSupplierNotViable") }}
           <ul>
             <li v-for="(issue, index) in distributedPreview.issues" :key="index">
+              <strong v-if="issue.requestedItemId">
+                {{ request.items.find((item) => item.itemId === issue.requestedItemId)?.description ?? issue.requestedItemId }}:
+              </strong>
               {{ issue.message }}
             </li>
           </ul>
@@ -286,7 +309,7 @@ function friendlyExplanation(raw) {
     <Message v-if="!simulation.isCurrent" severity="warn">{{
       t("staleComparison")
     }}</Message>
-    <section v-if="session.manager" class="panel">
+    <section v-if="session.manager && !simulation.distributed" class="panel">
       <details @toggle="loadHistory">
         <summary>{{ t("compareSimulations") }}</summary>
         <p class="help-text">{{ t("compareSimulationsHelp") }}</p>
@@ -312,6 +335,15 @@ function friendlyExplanation(raw) {
         <template v-if="comparison">
           <Message v-if="comparison.warning" severity="warn">{{ comparison.warning }}</Message>
           <p>
+            {{ t("comparisonLeaders") }}: {{ leaderName(comparison.baseLeader) }} → {{ leaderName(comparison.targetLeader) }}
+          </p>
+          <ul v-if="comparison.criteria.length" class="requirements">
+            <li v-for="criterion in comparison.criteria" :key="criterion.key">
+              {{ criterion.name }} · {{ t("comparisonWeight") }}:
+              {{ criterion.baseWeight ?? "—" }} → {{ criterion.targetWeight ?? "—" }}
+            </li>
+          </ul>
+          <p>
             {{ t("leaderChanged") }}:
             <strong>{{ comparison.leaderChanged ? t("yes") : t("no") }}</strong>
             · {{ t("weightsChanged") }}:
@@ -336,16 +368,36 @@ function friendlyExplanation(raw) {
                   <th>{{ t("rank") }} ({{ t("version") }} {{ comparison.targetCriteriaVersion }})</th>
                   <th>{{ t("score") }} ({{ t("version") }} {{ comparison.baseCriteriaVersion }})</th>
                   <th>{{ t("score") }} ({{ t("version") }} {{ comparison.targetCriteriaVersion }})</th>
+                  <th>{{ t("comparisonChange") }}</th>
+                  <th>{{ t("comparisonContributions") }}</th>
                 </tr>
               </thead>
               <tbody>
                 <template v-for="supplier in comparison.suppliers" :key="supplier.supplierKey">
                   <tr v-for="quotation in supplier.quotations" :key="quotation.quotationId">
-                    <td>{{ supplier.supplierName }}</td>
+                    <td>
+                      {{ supplier.supplierName }}
+                      <small v-if="supplier.quotations.length > 1" class="block muted">{{ quotation.quotationId }}</small>
+                    </td>
                     <td>{{ quotation.baseRank ?? "—" }}</td>
                     <td>{{ quotation.targetRank ?? "—" }}</td>
                     <td>{{ quotation.baseScore !== null ? format.score(quotation.baseScore) : "—" }}</td>
                     <td>{{ quotation.targetScore !== null ? format.score(quotation.targetScore) : "—" }}</td>
+                    <td>
+                      {{ t("rank") }}: {{ delta(quotation.rankChange) }}<br />
+                      {{ t("score") }}: {{ delta(quotation.scoreChange, format.score) }}
+                    </td>
+                    <td>
+                      <ul v-if="quotation.contributions?.length" class="requirements">
+                        <li v-for="criterion in quotation.contributions" :key="criterion.key">
+                          {{ criterion.name }}:
+                          {{ criterion.baseContribution == null ? "—" : format.score(criterion.baseContribution) }} →
+                          {{ criterion.targetContribution == null ? "—" : format.score(criterion.targetContribution) }}
+                          ({{ delta(criterion.contributionChange, format.score) }})
+                        </li>
+                      </ul>
+                      <span v-else>—</span>
+                    </td>
                   </tr>
                 </template>
               </tbody>

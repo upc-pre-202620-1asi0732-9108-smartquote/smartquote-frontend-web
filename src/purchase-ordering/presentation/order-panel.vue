@@ -212,9 +212,13 @@ function print() {
         @budget="(value) => (budget = value)"
       />
     </div>
-    <section v-if="session.manager && simulation && !current" class="panel stack no-print">
+    <section v-if="session.manager && simulation" class="panel stack no-print">
       <h3>{{ t("recoverOutcome") }}</h3>
       <p class="help-text">{{ t("recoverOutcomeHelp") }}</p>
+      <p class="muted">
+        {{ format.date(simulation.executedAt, true) }} · {{ t("version") }}
+        {{ simulation.criteriaVersion }}
+      </p>
       <div>
         <Button
           :label="t('checkOutcome')"
