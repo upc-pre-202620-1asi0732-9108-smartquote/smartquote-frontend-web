@@ -20,9 +20,10 @@ const { t } = useI18n(),
   route = useRoute(),
   router = useRouter(),
   { session, services } = useWorkspace();
-const { busy, error, execute } = useFeedback();
+const { busy, error, success, execute } = useFeedback();
 const draftId = route.params.id === "new" ? null : route.params.id;
 const draft = ref(null);
+let savedContent;
 const content = ref({ requiredDate: null, priority: "Normal", items: [newItem()] });
 const todayIso = new Date().toLocaleDateString("en-CA");
 onMounted(() => {
@@ -34,23 +35,26 @@ onMounted(() => {
         priority: draft.value.content.priority ?? "Normal",
         items: draft.value.content.items?.length ? draft.value.content.items : [newItem()],
       };
+      savedContent = JSON.stringify(content.value);
     });
 });
+async function persistDraft() {
+  const store = services.value.drafts;
+  const isNew = !draft.value;
+  draft.value = isNew
+    ? await store.create(content.value)
+    : await store.edit(draft.value, content.value);
+  savedContent = JSON.stringify(content.value);
+  if (isNew) await router.replace("/requests/drafts/" + draft.value.draftId);
+}
 async function save() {
-  const result = await execute(
-    () =>
-      draft.value
-        ? services.value.drafts.edit(draft.value, content.value)
-        : services.value.drafts.create(content.value),
-    t("draftSaved"),
-  );
-  if (result) {
-    draft.value = result;
-    if (!draftId) router.replace("/requests/drafts/" + result.draftId);
-  }
+  await execute(persistDraft, t("draftSaved"));
 }
 async function submit() {
-  const result = await execute(() => services.value.drafts.submit(draft.value));
+  const result = await execute(async () => {
+    if (savedContent !== JSON.stringify(content.value)) await persistDraft();
+    return services.value.drafts.submit(draft.value);
+  });
   if (result) router.push("/requests/" + result.requestId);
 }
 </script>
@@ -68,7 +72,7 @@ async function submit() {
       <p class="muted">{{ t("manualDraftIntro") }}</p>
     </div>
   </div>
-  <Feedback :error="error" />
+  <Feedback :error="error" :success="success" />
   <p v-if="!session.production" class="empty-state">{{ t("productionOnly") }}</p>
   <p v-else-if="draftId && !draft" class="empty-state" role="status">
     {{ busy ? t("loading") : t("draftUnavailable") }}
