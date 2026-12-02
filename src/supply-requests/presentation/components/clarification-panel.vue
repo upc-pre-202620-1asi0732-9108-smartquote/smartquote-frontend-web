@@ -5,7 +5,6 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Select from "primevue/select";
 import Textarea from "primevue/textarea";
-import Checkbox from "primevue/checkbox";
 import Message from "primevue/message";
 import Field from "../../../shared/presentation/components/form-field.vue";
 import Status from "../../../shared/presentation/components/status-chip.vue";
@@ -28,12 +27,14 @@ const { t } = useI18n(),
   // Own loader: the page may still be busy when this panel mounts.
   { error: loadError, execute: loadSafely } = useFeedback();
 const items = ref([]),
-  revisions = ref([]);
+  revisions = ref([]),
+  proposalsByClarification = ref({});
 const question = ref({ itemId: null, requirementId: null, question: "" });
 const answers = ref({}),
-  revising = ref(null),
-  revision = ref(null),
-  revisionReason = ref("");
+  proposing = ref(null),
+  proposal = ref(null),
+  proposalReason = ref(""),
+  decisionReason = ref({});
 const analyst = computed(() => session.value.hasRole("PurchaseAnalyst"));
 const itemOptions = computed(() =>
   props.request.items.map((item) => ({ value: item.itemId, label: item.description })),
@@ -61,6 +62,15 @@ async function load() {
   const [list, history] = await Promise.all([api.clarifications(id), api.revisions(id)]);
   items.value = list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   revisions.value = [...history].sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+  const proposalLists = await Promise.all(
+    items.value.map((entry) => services.value.requirementProposals.list(entry.id)),
+  );
+  proposalsByClarification.value = Object.fromEntries(
+    items.value.map((entry, index) => [
+      entry.id,
+      proposalLists[index].sort((a, b) => b.proposedAt.localeCompare(a.proposedAt)),
+    ]),
+  );
 }
 async function ask() {
   await props.execute(async () => {
@@ -77,30 +87,41 @@ async function respond(entry) {
     await load();
   }, t("clarificationAnswered"));
 }
-function startRevision(entry) {
+function startPropose(entry) {
   const { requirement } = origin(entry);
-  revising.value = entry.id;
-  revisionReason.value = "";
-  revision.value = {
-    name: requirement.name,
+  proposing.value = entry.id;
+  proposalReason.value = "";
+  proposal.value = {
     operator: requirement.operator,
     expectedValue: requirement.expectedValue,
     unitOfMeasure: requirement.unitOfMeasure ?? "",
-    isMandatory: requirement.isMandatory,
   };
 }
-async function revise(entry) {
+async function propose(entry) {
+  const { requirement } = origin(entry);
   await props.execute(async () => {
-    await services.value.collaboration.revise(
+    await services.value.requirementProposals.propose(
       entry,
       props.request,
-      revision.value,
-      revisionReason.value,
+      requirement,
+      proposal.value,
+      proposalReason.value,
     );
-    revising.value = null;
+    proposing.value = null;
+    await load();
+  }, t("proposalSent"));
+}
+async function decide(item, accept) {
+  await props.execute(async () => {
+    await services.value.requirementProposals.decide(
+      item,
+      accept,
+      decisionReason.value[item.id] ?? "",
+    );
+    delete decisionReason.value[item.id];
     await props.refresh();
     await load();
-  }, t("requirementRevised"));
+  }, accept ? t("proposalAccepted") : t("proposalRejected"));
 }
 onMounted(() => loadSafely(load));
 watch(
@@ -211,31 +232,26 @@ watch(
       </div>
     </form>
     <p v-else class="help-text">{{ t("clarificationPending") }}</p>
-    <template v-if="entry.answered && entry.specialistId === session.userId">
-      <Message
-        v-if="!entry.canBeRevisedBy(session.userId, request)"
-        severity="warn"
-        >{{ t("clarificationOutdated") }}</Message
-      >
-      <div v-else-if="revising !== entry.id">
+    <!-- US-TB01: a structured proposal (operator, value, unit) replaces a free-text
+         revision; a purchasing manager must accept or reject it before it is applied. -->
+    <section v-if="entry.specialistId === session.userId" class="stack">
+      <div v-if="proposing !== entry.id">
         <Button
-          :label="t('reviseRequirement')"
+          :label="t('proposeChange')"
           icon="pi pi-pencil"
           outlined
-          :disabled="busy || !origin(entry).requirement"
-          @click="startRevision(entry)"
+          :disabled="busy || !origin(entry).requirement || !request.isActive"
+          @click="startPropose(entry)"
         />
       </div>
-      <form v-else class="stack" @submit.prevent="revise(entry)">
-        <h4>{{ t("reviseRequirement") }}</h4>
+      <form v-else class="stack" @submit.prevent="propose(entry)">
+        <h4>{{ t("proposeChange") }}</h4>
         <div class="requirement-form">
-          <Field :label="t('requirementName')" v-slot="{ id }"
-            ><InputText :id="id" v-model="revision.name" required maxlength="150" /></Field
-          ><Field :label="t('operator')" v-slot="{ id }"
+          <Field :label="t('operator')" v-slot="{ id }"
             ><Select
               :input-id="id"
               :aria-label="t('operator')"
-              v-model="revision.operator"
+              v-model="proposal.operator"
               :options="
                 ['Equals', 'Contains', 'GreaterThanOrEqual', 'LessThanOrEqual'].map(
                   (value) => ({ value, label: t('operators.' + value) }),
@@ -246,44 +262,99 @@ watch(
           ><Field :label="t('expectedValue')" v-slot="{ id }"
             ><InputText
               :id="id"
-              v-model="revision.expectedValue"
+              v-model="proposal.expectedValue"
               required
               maxlength="250" /></Field
           ><Field :label="t('unit')" v-slot="{ id }"
-            ><InputText :id="id" v-model="revision.unitOfMeasure" maxlength="30" /></Field
-          ><label class="check-label" :for="'revision-mandatory-' + entry.id"
-            ><Checkbox
-              :input-id="'revision-mandatory-' + entry.id"
-              v-model="revision.isMandatory"
-              binary
-            />{{ t("mandatory") }}</label
+            ><InputText :id="id" v-model="proposal.unitOfMeasure" maxlength="30" /></Field
           >
         </div>
         <Field :label="t('reason')" v-slot="{ id }"
           ><Textarea
             :id="id"
-            v-model="revisionReason"
+            v-model="proposalReason"
             rows="2"
             maxlength="2000"
             required
             :disabled="busy"
         /></Field>
-        <p class="help-text">{{ t("revisionHelp") }}</p>
+        <p class="help-text">{{ t("proposalHelp") }}</p>
         <div class="inline-row">
           <Button
             type="submit"
-            :label="t('confirmRevision')"
-            icon="pi pi-check"
+            :label="t('sendProposal')"
+            icon="pi pi-send"
             :disabled="busy"
           /><Button
             :label="t('cancel')"
             text
             :disabled="busy"
-            @click="revising = null"
+            @click="proposing = null"
           />
         </div>
       </form>
-    </template>
+    </section>
+    <section v-if="proposalsByClarification[entry.id]?.length" class="stack">
+      <h4>{{ t("requirementProposals") }}</h4>
+      <article
+        v-for="item in proposalsByClarification[entry.id]"
+        :key="item.id"
+        class="history-entry"
+      >
+        <i class="pi pi-file-edit" />
+        <div class="stack">
+          <p>
+            <span class="muted"
+              >{{ t('operators.' + item.previous.operator) }} {{ item.previous.expectedValue }}
+              {{ item.previous.unitOfMeasure }}</span
+            ><i class="pi pi-arrow-right" /><strong
+              >{{ t('operators.' + item.proposed.operator) }} {{ item.proposed.expectedValue }}
+              {{ item.proposed.unitOfMeasure }}</strong
+            >
+          </p>
+          <p>{{ item.reason }}</p>
+          <small class="muted"
+            >{{ who(item.proposedBy, "ProductionSpecialist") }} ·
+            {{ format.date(item.proposedAt, true) }} · <Status :value="item.status" /></small
+          >
+          <template v-if="item.decidedAt">
+            <p class="muted">{{ item.decisionReason }}</p>
+            <small class="muted"
+              >{{ who(item.decidedBy, "PurchaseManager") }} ·
+              {{ format.date(item.decidedAt, true) }}</small
+            >
+          </template>
+          <form
+            v-else-if="item.canBeDecidedBy(session)"
+            class="stack"
+            @submit.prevent
+          >
+            <Field :label="t('reason')" v-slot="{ id }"
+              ><Textarea
+                :id="id"
+                v-model="decisionReason[item.id]"
+                rows="2"
+                maxlength="2000"
+                :disabled="busy"
+            /></Field>
+            <div class="inline-row">
+              <Button
+                :label="t('accept')"
+                icon="pi pi-check"
+                :disabled="busy"
+                @click="decide(item, true)"
+              /><Button
+                :label="t('reject')"
+                severity="danger"
+                outlined
+                :disabled="busy"
+                @click="decide(item, false)"
+              />
+            </div>
+          </form>
+        </div>
+      </article>
+    </section>
   </article>
   <section v-if="revisions.length" class="panel stack">
     <h3>{{ t("requirementRevisions") }}</h3>

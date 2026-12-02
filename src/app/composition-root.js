@@ -20,6 +20,8 @@ import { SupplierPerformanceService } from "../purchase-ordering/application/sup
 import { HttpSupplierPerformanceRepository } from "../purchase-ordering/infrastructure/http-supplier-performance.repository.js";
 import { RequestCollaborationService } from "../supply-requests/application/request-collaboration.service.js";
 import { HttpRequestCollaborationRepository } from "../supply-requests/infrastructure/http-request-collaboration.repository.js";
+import { RequirementProposalService } from "../supply-requests/application/requirement-proposal.service.js";
+import { HttpRequirementProposalRepository } from "../supply-requests/infrastructure/http-requirement-proposal.repository.js";
 import { RecurringScheduleService } from "../supply-requests/application/recurring-schedule.service.js";
 import { HttpRecurringScheduleRepository } from "../supply-requests/infrastructure/http-recurring-schedule.repository.js";
 import { PurchaseRequestDraftService } from "../supply-requests/application/purchase-request-draft.service.js";
@@ -58,6 +60,9 @@ export function createServices(session) {
     suppliers: new SupplierPerformanceService(new HttpSupplierPerformanceRepository(http)),
     collaboration: new RequestCollaborationService(
       new HttpRequestCollaborationRepository(http),
+    ),
+    requirementProposals: new RequirementProposalService(
+      new HttpRequirementProposalRepository(http),
     ),
     schedules: new RecurringScheduleService(new HttpRecurringScheduleRepository(http)),
     drafts: new PurchaseRequestDraftService(new HttpPurchaseRequestDraftRepository(http)),
