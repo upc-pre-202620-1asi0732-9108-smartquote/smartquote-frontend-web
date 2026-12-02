@@ -99,6 +99,7 @@ async function start(page, role) {
       return json(state.clarification ? [state.clarification] : []);
     }
     if (path === "/technical-clarifications") return json(state.clarification ? [state.clarification] : []);
+    if (path === `/technical-clarifications/${CLARIFICATION}/requirement-proposals` && method === "GET") return json([]);
     if (path.endsWith("/response")) { state.sent.answer = body(); state.clarification = { ...state.clarification, status: "Answered", answer: body().answer, answeredBy: SPECIALIST, answeredAt: "2026-11-06T13:00:00Z", version: 2 }; return json(state.clarification); }
     if (path.endsWith("/sensitivity-analyses")) {
       if (method === "GET") return json([]);
@@ -220,6 +221,6 @@ test("US16 E1 US15 E2 — specialist registers a recurring schedule and answers 
   await page.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(page.getByText("Answer saved.", { exact: true })).toBeVisible();
   expect(state.sent.answer).toEqual({ answer: "Sí, 21 % de proteína cruda.", expectedVersion: 1 });
-  await expect(page.getByRole("button", { name: "Change the requirement", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Propose a change", exact: true })).toBeEnabled();
   expect(errors).toEqual([]);
 });
